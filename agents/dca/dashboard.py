@@ -37,6 +37,84 @@ RUN_TOKEN = os.getenv("DASHBOARD_RUN_TOKEN", "")
 _run_lock = threading.Lock()
 
 
+def _get_coordinator_allocation(agent_id: str):
+    """Legge l'allocazione virtuale corrente dal ledger del Master Coordinator (se presente)."""
+    candidates = [
+        os.getenv("COORDINATOR_PAPER_LEDGER", "").strip(),
+        "/data/coordinator/paper_treasury.json",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "coordinator", "data", "paper_treasury.json"),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "coordinator", "paper_treasury.json"),
+    ]
+    for path in candidates:
+        if not path or not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                allocs = (json.load(fh) or {}).get("virtual_allocations") or {}
+            if agent_id in allocs and allocs[agent_id] is not None:
+                return float(allocs[agent_id])
+        except Exception:
+            continue
+    return None
+
+
+def _scale_dca_status(status: Dict[str, Any]) -> Dict[str, Any]:
+    """Allinea il paper book DCA al budget reale assegnato dal Coordinator (senza gas ETH nell'equity)."""
+    if not isinstance(status, dict) or status.get("mode") != "paper":
+        return status
+    status = dict(status)
+    op_total = float(status.get("total_value_usd") or 0.0)
+    paper = dict(status.get("paper") or {})
+    raw_init = float(paper.get("initial_usdc") or 0.0)
+    if paper:
+        paper["current_value_usd"] = round(op_total, 2)
+        if raw_init > 0:
+            paper["pnl_usd"] = round(op_total - raw_init, 2)
+            paper["pnl_pct"] = round(paper["pnl_usd"] / raw_init * 100.0, 2)
+
+    alloc_usd = _get_coordinator_allocation("dca")
+    if alloc_usd is not None and alloc_usd > 0 and raw_init > 0 and abs(alloc_usd - raw_init) > 0.01:
+        scale = alloc_usd / raw_init
+        scaled_total = round(op_total * scale, 2)
+        status["total_value_usd"] = scaled_total
+        bals = dict(status.get("balances") or {})
+        for sym, qty in list(bals.items()):
+            if sym != "ETH" and qty is not None:
+                bals[sym] = float(qty) * scale
+        status["balances"] = bals
+        if paper:
+            paper["initial_usdc"] = round(alloc_usd, 2)
+            paper["current_value_usd"] = scaled_total
+            paper["pnl_usd"] = round(scaled_total - alloc_usd, 2)
+            paper["pnl_pct"] = round(paper["pnl_usd"] / alloc_usd * 100.0, 2)
+            if paper.get("gas_spent_usd") is not None:
+                paper["gas_spent_usd"] = round(float(paper["gas_spent_usd"]) * scale, 4)
+        portfolio = dict(status.get("portfolio") or {})
+        if portfolio:
+            portfolio["total_value_usd"] = scaled_total
+            assets = portfolio.get("assets")
+            if isinstance(assets, dict):
+                scaled_assets = {}
+                for sym, a in assets.items():
+                    if isinstance(a, dict):
+                        na = dict(a)
+                        if na.get("amount") is not None:
+                            na["amount"] = float(na["amount"]) * scale
+                        if na.get("value_usd") is not None:
+                            na["value_usd"] = round(float(na["value_usd"]) * scale, 4)
+                        if na.get("diff_usd") is not None:
+                            na["diff_usd"] = round(float(na["diff_usd"]) * scale, 2)
+                        scaled_assets[sym] = na
+                    else:
+                        scaled_assets[sym] = a
+                portfolio["assets"] = scaled_assets
+            status["portfolio"] = portfolio
+
+    if paper:
+        status["paper"] = paper
+    return status
+
+
 class StatusCache:
     """
     Cache di /api/status condivisa tra tutte le richieste.
@@ -524,6 +602,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 status = db_utils.fetch_latest_status()
                 if not status:
                     status = _status_cache.get(self.manager)
+                status = _scale_dca_status(status)
                 status["is_paused"] = db_utils.is_bot_paused()
                 status["pause_info"] = db_utils.get_pause_info()
 
@@ -556,6 +635,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if path == "/api/snapshots":
             try:
                 snaps = db_utils.get_recent_snapshots(100)
+                if config.PAPER_TRADING and snaps:
+                    alloc_usd = _get_coordinator_allocation("dca")
+                    latest = db_utils.fetch_latest_status() or {}
+                    raw_init = float((latest.get("paper") or {}).get("initial_usdc") or config.PAPER_START_USDC)
+                    if alloc_usd is not None and alloc_usd > 0 and raw_init > 0 and abs(alloc_usd - raw_init) > 0.01:
+                        scale = alloc_usd / raw_init
+                        for s in snaps:
+                            if s.get("total_value_usd") is not None:
+                                s["total_value_usd"] = round(float(s["total_value_usd"]) * scale, 2)
                 self._send_json(200, snaps)
             except (BrokenPipeError, ConnectionResetError):
                 logger.debug("Client disconnesso durante /api/snapshots")

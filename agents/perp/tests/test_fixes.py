@@ -221,3 +221,48 @@ def test_stop_loss_not_triggered_within_limit():
 def test_short_adverse_move_is_price_up():
     trader = _trader_with_position(-1.0, 2600, 2660, side="short")
     assert trader.adverse_move_percent(trader.get_account_status()["open_positions"][0]) > 2
+
+
+def test_perp_dashboard_scales_paper_status_to_coordinator_allocation(tmp_path, monkeypatch):
+    import sqlite3
+    import dashboard
+    import db_utils
+
+    db_path = str(tmp_path / "perp.db")
+    ledger_path = str(tmp_path / "paper_treasury.json")
+    with open(ledger_path, "w", encoding="utf-8") as fh:
+        json.dump({"virtual_allocations": {"perp": 700.0}}, fh)
+
+    monkeypatch.setattr(dashboard, "SQLITE_DB_PATH", db_path)
+    monkeypatch.setattr(db_utils, "SQLITE_DB_PATH", db_path)
+    monkeypatch.setenv("COORDINATOR_PAPER_LEDGER", ledger_path)
+
+    conn = sqlite3.connect(db_path)
+    conn.execute("CREATE TABLE account_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, balance_usd REAL, raw_payload TEXT)")
+    conn.execute("CREATE TABLE open_positions (id INTEGER PRIMARY KEY AUTOINCREMENT, snapshot_id INTEGER, symbol TEXT, side TEXT, size REAL, entry_price REAL, mark_price REAL, pnl_usd REAL, leverage TEXT, raw_payload TEXT)")
+    conn.execute("CREATE TABLE sentiment_contexts (id INTEGER PRIMARY KEY AUTOINCREMENT, value INTEGER, classification TEXT, sentiment_timestamp TEXT)")
+    conn.execute("CREATE TABLE indicators_contexts (id INTEGER PRIMARY KEY AUTOINCREMENT, ticker TEXT, ts TEXT, price REAL, ema20 REAL, macd REAL, rsi_7 REAL, pp REAL, s1 REAL, s2 REAL, r1 REAL, r2 REAL, funding_rate REAL)")
+    conn.execute("CREATE TABLE forecasts_contexts (id INTEGER PRIMARY KEY AUTOINCREMENT, ticker TEXT, timeframe TEXT, last_price REAL, prediction REAL, lower_bound REAL, upper_bound REAL, change_pct REAL, forecast_timestamp TEXT)")
+    conn.execute("CREATE TABLE news_contexts (id INTEGER PRIMARY KEY AUTOINCREMENT, news_text TEXT)")
+    conn.execute("CREATE TABLE bot_operations (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, operation TEXT, symbol TEXT, direction TEXT, target_portion_of_balance REAL, leverage REAL, raw_payload TEXT)")
+    conn.execute("CREATE TABLE errors (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, error_type TEXT, error_message TEXT, source TEXT)")
+    conn.execute("CREATE TABLE bot_control (key TEXT PRIMARY KEY, value TEXT)")
+
+    raw_payload = json.dumps({
+        "mode": "paper",
+        "paper_trading": True,
+        "total_value_usd": 9992.56,
+        "paper": {"initial_usdc": 10000.0, "equity_usd": 9992.56, "pnl_usd": -7.44, "fees_paid_usd": 3.75, "realized_pnl_usd": 0.0, "trades": 1},
+    })
+    conn.execute("INSERT INTO account_snapshots (created_at, balance_usd, raw_payload) VALUES ('2026-11-29 10:07:00', 7500.0, ?)", (raw_payload,))
+    conn.execute("INSERT INTO open_positions (snapshot_id, symbol, side, size, entry_price, mark_price, pnl_usd, leverage, raw_payload) VALUES (1, 'ETH', 'long', 4.631125, 1618.67, 1617.06, -7.44, '3.8x', '{\"margin_usd\": 2500.0}')")
+    conn.commit()
+    conn.close()
+
+    res = dashboard.get_db_data()
+    assert res["meta"]["paper"]["initial_usd"] == 700.0
+    assert res["meta"]["paper"]["value_usd"] == 699.48
+    assert res["meta"]["paper"]["pnl_usd"] == -0.52
+    assert res["balance"] == 525.0
+    assert res["positions"][0]["margin_usd"] == 175.0
+    assert res["balance_history"][0]["total"] == 699.48

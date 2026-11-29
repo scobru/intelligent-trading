@@ -372,6 +372,27 @@ setInterval(load, 15000);
 """
 
 
+def _get_coordinator_allocation(agent_id: str):
+    """Legge l'allocazione virtuale corrente dal ledger del Master Coordinator (se presente)."""
+    candidates = [
+        os.getenv("COORDINATOR_PAPER_LEDGER", "").strip(),
+        "/data/coordinator/paper_treasury.json",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "coordinator", "data", "paper_treasury.json"),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "coordinator", "paper_treasury.json"),
+    ]
+    for path in candidates:
+        if not path or not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                allocs = (json.load(fh) or {}).get("virtual_allocations") or {}
+            if agent_id in allocs and allocs[agent_id] is not None:
+                return float(allocs[agent_id])
+        except Exception:
+            continue
+    return None
+
+
 def _paper_meta(payload):
     """Normalizza il riepilogo del portafoglio paper nello schema comune delle dashboard."""
     p = payload.get("paper") or {}
@@ -439,6 +460,14 @@ def get_db_data():
             data["meta"]["mode"] = mode
             data["meta"]["updated_at"] = snap["created_at"]
             if mode == "paper":
+                if snap["usdc_balance"] is not None and snap["tokens_value_usd"] is not None:
+                    op_total = float(snap["usdc_balance"]) + float(snap["tokens_value_usd"])
+                    data["balance"] = op_total
+                    data["total_value"] = op_total
+                    payload["total_value_usd"] = op_total
+                    p_init = float((payload.get("paper") or {}).get("initial_usdc") or 0.0)
+                    if p_init > 0:
+                        payload["pnl_since_start_usd"] = op_total - p_init
                 data["meta"]["paper"] = _paper_meta(payload)
             if snap["eth_balance"] is not None:
                 eth = float(snap["eth_balance"])
@@ -471,10 +500,15 @@ def get_db_data():
             data["positions"] = positions
 
         # 2. Storico saldo (ultimi 200 snapshot; collassa duplicati nello stesso minuto)
-        cur.execute("SELECT created_at, balance_usd, usdc_balance FROM account_snapshots ORDER BY id DESC LIMIT 200;")
+        cur.execute("SELECT created_at, balance_usd, usdc_balance, tokens_value_usd FROM account_snapshots ORDER BY id DESC LIMIT 200;")
         history = []
+        is_paper_mode = data["meta"].get("mode") == "paper"
         for r in reversed(cur.fetchall()):
-            pt = {"time": r["created_at"], "total": float(r["balance_usd"]),
+            if is_paper_mode and r["usdc_balance"] is not None and r["tokens_value_usd"] is not None:
+                tot_val = float(r["usdc_balance"]) + float(r["tokens_value_usd"])
+            else:
+                tot_val = float(r["balance_usd"])
+            pt = {"time": r["created_at"], "total": tot_val,
                   "balance": float(r["usdc_balance"] or 0.0)}
             if history and str(history[-1]["time"])[:16] == str(pt["time"])[:16]:
                 history[-1] = pt
@@ -654,6 +688,42 @@ def get_db_data():
         data["pause_info"] = db_utils.get_pause_info()
         data["meta"]["is_paused"] = data["is_paused"]
         data["meta"]["pause_info"] = data["pause_info"]
+
+        if data["meta"].get("mode") == "paper" and data["meta"].get("paper"):
+            p = data["meta"]["paper"]
+            alloc_usd = _get_coordinator_allocation("degen")
+            raw_init = float(p.get("initial_usd") or 0.0)
+            if alloc_usd is not None and alloc_usd > 0 and raw_init > 0 and abs(alloc_usd - raw_init) > 0.01:
+                scale = alloc_usd / raw_init
+                data["balance"] = round(float(data["balance"]) * scale, 2)
+                data["total_value"] = round(float(data["total_value"]) * scale, 2)
+                if data.get("usdc_balance") is not None:
+                    data["usdc_balance"] = round(float(data["usdc_balance"]) * scale, 2)
+                if data.get("tokens_value_usd") is not None:
+                    data["tokens_value_usd"] = round(float(data["tokens_value_usd"]) * scale, 2)
+                p["initial_usd"] = round(alloc_usd, 2)
+                p["initial_usdc"] = round(alloc_usd, 2)
+                p["value_usd"] = data["total_value"]
+                p["pnl_usd"] = round(data["total_value"] - alloc_usd, 2)
+                if p.get("costs_usd") is not None:
+                    p["costs_usd"] = round(float(p["costs_usd"]) * scale, 4)
+                if p.get("extra"):
+                    p["extra"] = [
+                        ["USDC virtuali", f"${float(data.get('usdc_balance') or 0.0):,.2f}"]
+                        if row[0] == "USDC virtuali" else row
+                        for row in p["extra"]
+                    ]
+                for pos in data["positions"]:
+                    if pos.get("amount") is not None:
+                        pos["amount"] = float(pos["amount"]) * scale
+                    if pos.get("value_usd") is not None:
+                        pos["value_usd"] = round(float(pos["value_usd"]) * scale, 2)
+                for pt in data["balance_history"]:
+                    pt["total"] = round(pt["total"] * scale, 2)
+                    pt["balance"] = round(pt["balance"] * scale, 2)
+                for sw in data["swaps"]:
+                    if sw.get("usd_amount") is not None:
+                        sw["usd_amount"] = round(float(sw["usd_amount"]) * scale, 2)
 
         conn.close()
     except Exception as e:

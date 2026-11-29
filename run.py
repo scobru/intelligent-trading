@@ -19,6 +19,7 @@ AGENTS_DIR = ROOT / "agents"
 # Dashboard ports match the coordinator's AGENT_<ID>_URL defaults.
 PORTS = {"coordinator": 3000, "perp": 3001, "yield": 3002, "neutral": 3003, "lp": 3004, "dca": 3005, "degen": 3006}
 SYNFUTURES_PORTS = {"perp": 3101, "neutral": 3102}
+INITIAL_PAPER_ALLOCS = {"yield": 3500, "dca": 2500, "neutral": 1500, "lp": 1500, "perp": 700, "degen": 300}
 
 # Never inherited from the global env: each agent must get its own via AGENT_<ID>_<VAR>,
 # otherwise strategies would share a wallet or overwrite each other's state files.
@@ -44,6 +45,9 @@ def build_env(agent, base, active):
     if agent != "coordinator":
         # Sub-agents must not see other agents' keys; only the coordinator needs them.
         env = {k: v for k, v in env.items() if not k.startswith("AGENT_") and k not in ("MASTER_PRIVATE_KEY", "SUB_AGENTS_PRIVATE_KEY")}
+        env["COORDINATOR_PAPER_LEDGER"] = str(AGENTS_DIR / "coordinator" / "data" / "paper_treasury.json")
+        # Each sub-agent starts with its own initial paper allocation instead of inheriting global PAPER_START_USDC.
+        env["PAPER_START_USDC"] = str(INITIAL_PAPER_ALLOCS.get(agent, 1000))
     env["PORT"] = env["DASHBOARD_PORT"] = str(PORTS[agent])
     if agent in SYNFUTURES_PORTS:
         env["SYNFUTURES_PORT"] = str(SYNFUTURES_PORTS[agent])

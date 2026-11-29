@@ -369,6 +369,27 @@ def _signed_usd(v) -> str:
     return f"{'+' if v >= 0 else '-'}${abs(v):,.2f}"
 
 
+def _get_coordinator_allocation(agent_id: str):
+    """Legge l'allocazione virtuale corrente dal ledger del Master Coordinator (se presente)."""
+    candidates = [
+        os.getenv("COORDINATOR_PAPER_LEDGER", "").strip(),
+        "/data/coordinator/paper_treasury.json",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "coordinator", "data", "paper_treasury.json"),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "coordinator", "paper_treasury.json"),
+    ]
+    for path in candidates:
+        if not path or not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                allocs = (json.load(fh) or {}).get("virtual_allocations") or {}
+            if agent_id in allocs and allocs[agent_id] is not None:
+                return float(allocs[agent_id])
+        except Exception:
+            continue
+    return None
+
+
 def _paper_meta(payload):
     """Normalizza il riepilogo del conto paper nello schema comune delle dashboard."""
     p = payload.get("paper") or {}
@@ -412,6 +433,7 @@ def get_db_data():
     if not os.path.exists(SQLITE_DB_PATH):
         return data
 
+    payload = {}
     try:
         conn = sqlite3.connect(SQLITE_DB_PATH)
         conn.row_factory = sqlite3.Row
@@ -581,6 +603,38 @@ def get_db_data():
         data["pause_info"] = db_utils.get_pause_info()
         data["meta"]["is_paused"] = data["is_paused"]
         data["meta"]["pause_info"] = data["pause_info"]
+
+        if data["meta"].get("mode") == "paper" and data["meta"].get("paper"):
+            p = data["meta"]["paper"]
+            alloc_usd = _get_coordinator_allocation("perp")
+            raw_init = float(p.get("initial_usd") or 0.0)
+            if alloc_usd is not None and alloc_usd > 0 and raw_init > 0 and abs(alloc_usd - raw_init) > 0.01:
+                scale = alloc_usd / raw_init
+                data["balance"] = round(data["balance"] * scale, 2)
+                data["total_value"] = round(data["total_value"] * scale, 2)
+                p["initial_usd"] = round(alloc_usd, 2)
+                p["initial_usdc"] = round(alloc_usd, 2)
+                p["value_usd"] = round(float(p.get("value_usd") or 0.0) * scale, 2)
+                p["pnl_usd"] = round(p["value_usd"] - p["initial_usd"], 2)
+                if p.get("costs_usd") is not None:
+                    p["costs_usd"] = round(float(p["costs_usd"]) * scale, 4)
+                if p.get("extra"):
+                    realized_raw = float((payload.get("paper") or {}).get("realized_pnl_usd", 0.0))
+                    p["extra"] = [
+                        ["P&L realizzato", _signed_usd(realized_raw * scale)]
+                        if row[0] == "P&L realizzato" else row
+                        for row in p["extra"]
+                    ]
+                for pos in data["positions"]:
+                    if pos.get("size") is not None:
+                        pos["size"] = round(float(pos["size"]) * scale, 6)
+                    if pos.get("pnl_usd") is not None:
+                        pos["pnl_usd"] = round(float(pos["pnl_usd"]) * scale, 2)
+                    if pos.get("margin_usd") is not None:
+                        pos["margin_usd"] = round(float(pos["margin_usd"]) * scale, 2)
+                for pt in data["balance_history"]:
+                    pt["balance"] = round(pt["balance"] * scale, 2)
+                    pt["total"] = round(pt["total"] * scale, 2)
 
         conn.close()
     except Exception as e:

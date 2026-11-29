@@ -135,7 +135,10 @@ class PaperBook:
 
     def total_value_usd(self, prices: Dict[str, float]) -> float:
         total = 0.0
+        include_native_eth = config.TARGET_WEIGHTS.get("ETH", 0.0) > 0
         for sym, qty in self.balances.items():
+            if sym == "ETH" and not include_native_eth:
+                continue
             price = prices.get(sym, 1.0 if sym == "USDC" else 0.0)
             total += qty * price
         return total

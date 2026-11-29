@@ -46,6 +46,7 @@ class PaperWallet:
         if not self.state:
             self.state = {
                 "usdc": float(self.start_usdc),
+                "initial_usdc": float(self.start_usdc),
                 "eth": float(self.start_eth),
                 "tokens": {},          # address -> {symbol, amount}
                 "created_at": time.time(),
@@ -135,5 +136,5 @@ class PaperWallet:
             "trades": self.state.get("trades", 0),
             "gas_spent_usd": self.state.get("gas_spent_usd", 0.0),
             "started_at": self.state.get("created_at"),
-            "initial_usdc": float(self.start_usdc),
+            "initial_usdc": float(self.state.get("initial_usdc", self.start_usdc)),
         }

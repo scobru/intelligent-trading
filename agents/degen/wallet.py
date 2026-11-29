@@ -182,7 +182,8 @@ class Portfolio:
 
         holdings.sort(key=lambda h: h["value_usd"], reverse=True)
         eth_value = paper.eth * eth_price
-        total = paper.usdc + tokens_value + eth_value
+        # Operational portfolio excludes virtual gas ETH so total_value_usd matches initial_usdc + PnL
+        total = paper.usdc + tokens_value
 
         summary = paper.summary()
         return {
@@ -198,10 +199,7 @@ class Portfolio:
             "total_value_usd": total,
             "open_positions": holdings,
             "free_capital_usd": paper.usdc,
-            # P&L della sola strategia: l'ETH iniziale e' valutato al prezzo
-            # corrente, cosi' il movimento di ETH non viene contato come merito
-            # o colpa del bot
-            "pnl_since_start_usd": total - (summary["initial_usdc"] + paper.eth * eth_price),
+            "pnl_since_start_usd": total - summary["initial_usdc"],
         }
 
     def onchain_snapshot(self, universe: List[Dict[str, Any]] = None) -> Dict[str, Any]:

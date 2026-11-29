@@ -38,7 +38,7 @@ def test_build_env_isolates_wallets_and_state():
     assert coord["AGENT_DCA_URL"] == "http://localhost:3005"
     assert coord["AGENT_LP_PRIVATE_KEY"] == "lp-key"
     assert coord["MASTER_PRIVATE_KEY"] == "master"
-    assert coord["SQLITE_DB_PATH"].endswith("agents/coordinator/data/coordinator.db")
+    assert coord["SQLITE_DB_PATH"].replace("\\", "/").endswith("agents/coordinator/data/coordinator.db")
 
 
 def test_synfutures_ports_do_not_collide():
@@ -70,3 +70,14 @@ def test_coordinator_always_talks_to_local_agents():
     base = {"AGENT_PERP_URL": "http://srv-captain--old-perp:3000"}
     env = run.build_env("coordinator", base, ["coordinator", "perp"])
     assert env["AGENT_PERP_URL"] == "http://localhost:3001"
+
+
+def test_subagents_get_own_paper_budget_and_ledger():
+    base = {"PAPER_START_USDC": "10000", "AGENT_PERP_PAPER_START_USDC": "1234"}
+    dca = run.build_env("dca", base, ["coordinator", "dca", "perp"])
+    perp = run.build_env("perp", base, ["coordinator", "dca", "perp"])
+    coord = run.build_env("coordinator", base, ["coordinator", "dca", "perp"])
+    assert dca["PAPER_START_USDC"] == "2500"
+    assert perp["PAPER_START_USDC"] == "1234"
+    assert coord["PAPER_START_USDC"] == "10000"
+    assert dca["COORDINATOR_PAPER_LEDGER"].replace("\\", "/").endswith("agents/coordinator/data/paper_treasury.json")

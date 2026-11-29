@@ -455,6 +455,52 @@ class TestBaseClientResilience(unittest.TestCase):
         self.assertEqual(sent_data["wallet"]["eth_usd"], 130.0)
         self.assertEqual(sent_data["wallet"]["extra"], [["USDC nel wallet", "$120.00"]])
 
+    def test_paper_book_excludes_native_gas_eth_from_total_value(self):
+        import tempfile
+        import shutil
+        from paper import PaperBook
+
+        temp_dir = tempfile.mkdtemp()
+        try:
+            p = PaperBook(path=os.path.join(temp_dir, "paper.json"), start_usdc=10000.0, start_eth=0.05)
+            prices = {"USDC": 1.0, "ETH": 2000.0, "WETH": 2000.0}
+            self.assertEqual(p.total_value_usd(prices), 10000.0)
+            self.assertEqual(p.summary(prices)["pnl_usd"], 0.0)
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+    def test_scale_dca_status_aligns_with_coordinator_allocation(self):
+        import tempfile
+        import shutil
+        import json
+        from dashboard import _scale_dca_status
+
+        temp_dir = tempfile.mkdtemp()
+        ledger = os.path.join(temp_dir, "paper_treasury.json")
+        try:
+            with open(ledger, "w", encoding="utf-8") as fh:
+                json.dump({"virtual_allocations": {"dca": 6000.0}}, fh)
+            status = {
+                "mode": "paper",
+                "total_value_usd": 10030.82,
+                "balances": {"USDC": 5000.0, "CBBTC": 0.1, "ETH": 0.05},
+                "paper": {"initial_usdc": 10000.0, "current_value_usd": 10113.60, "pnl_usd": 113.60, "gas_spent_usd": 0.2},
+                "portfolio": {
+                    "total_value_usd": 10030.82,
+                    "assets": {"USDC": {"amount": 5000.0, "value_usd": 5000.0, "diff_usd": -100.0}},
+                },
+            }
+            with patch.dict(os.environ, {"COORDINATOR_PAPER_LEDGER": ledger}):
+                scaled = _scale_dca_status(status)
+            self.assertEqual(scaled["total_value_usd"], 6018.49)
+            self.assertEqual(scaled["paper"]["initial_usdc"], 6000.0)
+            self.assertEqual(scaled["paper"]["current_value_usd"], 6018.49)
+            self.assertEqual(scaled["paper"]["pnl_usd"], 18.49)
+            self.assertEqual(scaled["balances"]["ETH"], 0.05)
+            self.assertEqual(scaled["balances"]["USDC"], 3000.0)
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

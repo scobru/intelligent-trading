@@ -74,3 +74,49 @@ def test_spot_trader_release_funds():
     assert res["released_usd"] == 10.0
     trader.sell.assert_called_once()
 
+
+def test_degen_dashboard_scales_paper_status_and_strips_virtual_eth(tmp_path, monkeypatch):
+    import sqlite3
+    import dashboard
+    import db_utils
+
+    db_path = str(tmp_path / "degen.db")
+    ledger_path = str(tmp_path / "paper_treasury.json")
+    with open(ledger_path, "w", encoding="utf-8") as fh:
+        json.dump({"virtual_allocations": {"degen": 1800.0}}, fh)
+
+    monkeypatch.setattr(dashboard, "SQLITE_DB_PATH", db_path)
+    monkeypatch.setattr(db_utils, "SQLITE_DB_PATH", db_path)
+    monkeypatch.setenv("COORDINATOR_PAPER_LEDGER", ledger_path)
+
+    conn = sqlite3.connect(db_path)
+    conn.execute("CREATE TABLE account_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, balance_usd REAL, usdc_balance REAL, eth_balance REAL, tokens_value_usd REAL, dry_run INTEGER, raw_payload TEXT)")
+    conn.execute("CREATE TABLE open_positions (id INTEGER PRIMARY KEY AUTOINCREMENT, snapshot_id INTEGER, symbol TEXT, address TEXT, amount REAL, price_usd REAL, value_usd REAL, entry_price REAL, pnl_percent REAL, stop_loss_percent REAL, take_profit_percent REAL)")
+    conn.execute("CREATE TABLE sentiment_contexts (id INTEGER PRIMARY KEY AUTOINCREMENT, value INTEGER, classification TEXT, sentiment_timestamp TEXT)")
+    conn.execute("CREATE TABLE indicators_contexts (id INTEGER PRIMARY KEY AUTOINCREMENT, ticker TEXT, ts TEXT, price REAL, ema20 REAL, macd REAL, rsi_7 REAL, pp REAL, s1 REAL, s2 REAL, r1 REAL, r2 REAL, liquidity_usd REAL)")
+    conn.execute("CREATE TABLE forecasts_contexts (id INTEGER PRIMARY KEY AUTOINCREMENT, ticker TEXT, timeframe TEXT, last_price REAL, prediction REAL, lower_bound REAL, upper_bound REAL, change_pct REAL, forecast_timestamp TEXT)")
+    conn.execute("CREATE TABLE news_contexts (id INTEGER PRIMARY KEY AUTOINCREMENT, news_text TEXT)")
+    conn.execute("CREATE TABLE screening_results (id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT, address TEXT, approved INTEGER, liquidity_usd REAL, volume_24h_usd REAL, price_usd REAL, pool_age_days REAL, price_change_24h REAL, reasons TEXT, created_at TEXT)")
+    conn.execute("CREATE TABLE swaps (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, operation TEXT, symbol TEXT, status TEXT, usd_amount REAL, tokens REAL, route TEXT, slippage_bps INTEGER, explorer_url TEXT, trigger TEXT)")
+    conn.execute("CREATE TABLE bot_operations (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, operation TEXT, symbol TEXT, token_address TEXT, target_portion_of_portfolio REAL, sell_portion REAL, slippage_bps INTEGER, raw_payload TEXT)")
+    conn.execute("CREATE TABLE errors (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, error_type TEXT, error_message TEXT, source TEXT)")
+    conn.execute("CREATE TABLE bot_control (key TEXT PRIMARY KEY, value TEXT)")
+
+    raw_payload = json.dumps({
+        "paper_trading": True,
+        "paper": {"initial_usdc": 10000.0, "usdc": 9000.0, "tokens": 1, "trades": 5, "gas_spent_usd": 0.1},
+        "total_value_usd": 9980.0,
+        "pnl_since_start_usd": -100.0,
+        "eth_price_usd": 1600.0,
+    })
+    # Old snapshot has balance_usd = 9980 (with 0.05 ETH=$80), usdc+tokens = 9900
+    conn.execute("INSERT INTO account_snapshots (created_at, balance_usd, usdc_balance, eth_balance, tokens_value_usd, dry_run, raw_payload) VALUES ('2026-11-29 10:00:00', 9980.0, 9000.0, 0.05, 900.0, 1, ?)", (raw_payload,))
+    conn.commit()
+    conn.close()
+
+    res = dashboard.get_db_data()
+    assert res["meta"]["paper"]["initial_usd"] == 1800.0
+    assert res["total_value"] == 1782.0  # 9900 * 0.18
+    assert res["meta"]["paper"]["pnl_usd"] == -18.0
+    assert res["balance_history"][0]["total"] == 1782.0
+
