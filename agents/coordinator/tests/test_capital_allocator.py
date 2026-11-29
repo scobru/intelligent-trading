@@ -195,3 +195,21 @@ def test_idle_bot_without_liquid_usdc_not_swept():
     for regime in ("BALANCED", "HIGH_VOLATILITY"):
         plan = allocator.compute_allocation_plan(regime=regime, agents_status=agents_status)
         assert not [a for a in plan["actions"] if a["from_agent"] in ("lp", "neutral")]
+
+
+def test_treasury_cash_not_double_spent_across_underweight_agents():
+    allocator = CapitalAllocator()
+    agents_status = {
+        "dca": {"equity_usd": 100.0, "balance_usd": 100.0, "positions_count": 0, "online": True},
+        "degen": {"equity_usd": 100.0, "balance_usd": 100.0, "positions_count": 0, "online": True},
+        "perp": {"equity_usd": 100.0, "balance_usd": 100.0, "positions_count": 0, "online": True},
+    }
+    plan = allocator.compute_allocation_plan(
+        regime="BALANCED",
+        agents_status=agents_status,
+        treasury_cash_usd=500.0,
+    )
+    from_master = sum(
+        a["amount_usd"] for a in plan["actions"] if a["from_agent"] == "master_treasury"
+    )
+    assert from_master <= 500.0

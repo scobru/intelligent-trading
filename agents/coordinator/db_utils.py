@@ -92,7 +92,7 @@ def save_portfolio_snapshot(data: Dict[str, Any]) -> int:
     """Salva uno snapshot globale e gli stati individuali dei bot."""
     conn = get_connection()
     cur = conn.cursor()
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_iso = str(data.get("timestamp") or datetime.now(timezone.utc).isoformat())
 
     try:
         cur.execute("""
@@ -240,7 +240,7 @@ def get_agents_historical_pnl() -> Dict[str, Dict[str, Any]]:
                 "WHERE agent_id = ? AND equity_usd > 0 ORDER BY id ASC LIMIT 1;", (aid,))
             first_row = cur.fetchone()
             cur.execute(
-                "SELECT id, equity_usd FROM agent_snapshots WHERE agent_id = ? ORDER BY id DESC LIMIT 1;",
+                "SELECT id, created_at, equity_usd FROM agent_snapshots WHERE agent_id = ? ORDER BY id DESC LIMIT 1;",
                 (aid,))
             last_row = cur.fetchone()
 
@@ -259,12 +259,34 @@ def get_agents_historical_pnl() -> Dict[str, Dict[str, Any]]:
             current_eq = float(last_row["equity_usd"] or 0.0)
 
             cur.execute(
-                "SELECT COALESCE(SUM(CASE WHEN to_agent = ? THEN amount ELSE 0 END), 0) "
-                "     - COALESCE(SUM(CASE WHEN from_agent = ? THEN amount ELSE 0 END), 0) AS net "
-                "FROM rebalance_operations "
-                "WHERE asset = 'USDC' AND status IN ('SUCCESS', 'SIMULATED') AND created_at > ?;",
-                (aid, aid, first_row["created_at"]))
-            net_flows = float(cur.fetchone()["net"] or 0.0)
+                "SELECT COUNT(*) AS cnt FROM agent_snapshots WHERE agent_id = ? AND id >= ?;",
+                (aid, first_row["id"]))
+            snaps_count = int(cur.fetchone()["cnt"] or 1)
+
+            if last_row["id"] <= first_row["id"]:
+                net_flows = 0.0
+            else:
+                cur.execute(
+                    "SELECT 1 FROM agent_snapshots WHERE agent_id = ? AND id < ? LIMIT 1;",
+                    (aid, first_row["id"]))
+                has_prior_snap = cur.fetchone() is not None
+                if has_prior_snap:
+                    cur.execute(
+                        "SELECT COALESCE(SUM(CASE WHEN to_agent = ? THEN amount ELSE 0 END), 0) "
+                        "     - COALESCE(SUM(CASE WHEN from_agent = ? THEN amount ELSE 0 END), 0) AS net "
+                        "FROM rebalance_operations "
+                        "WHERE asset = 'USDC' AND status IN ('SUCCESS', 'SIMULATED') "
+                        "  AND created_at > ? AND created_at <= ?;",
+                        (aid, aid, first_row["created_at"], last_row["created_at"]))
+                else:
+                    cur.execute(
+                        "SELECT COALESCE(SUM(CASE WHEN to_agent = ? THEN amount ELSE 0 END), 0) "
+                        "     - COALESCE(SUM(CASE WHEN from_agent = ? THEN amount ELSE 0 END), 0) AS net "
+                        "FROM rebalance_operations "
+                        "WHERE asset = 'USDC' AND status IN ('SUCCESS', 'SIMULATED') "
+                        "  AND created_at <= ?;",
+                        (aid, aid, last_row["created_at"]))
+                net_flows = float(cur.fetchone()["net"] or 0.0)
 
             diff_usd = current_eq - initial_eq - net_flows
             invested = initial_eq + max(net_flows, 0.0)
@@ -275,7 +297,7 @@ def get_agents_historical_pnl() -> Dict[str, Dict[str, Any]]:
                 "net_flows_usd": round(net_flows, 2),
                 "pnl_usd": round(diff_usd, 2),
                 "pnl_pct": round(diff_pct, 2) if diff_pct is not None else None,
-                "snapshots_count": last_row["id"] - first_row["id"] + 1,
+                "snapshots_count": snaps_count,
             }
     except Exception as exc:
         logger.debug("Errore calcolo PnL storico agenti: %s", exc)
@@ -304,7 +326,7 @@ def get_agents_adjusted_performance(window_hours: float = 24.0) -> Dict[str, Dic
 
         cur.execute("""
             SELECT created_at, from_agent, to_agent, amount FROM rebalance_operations
-            WHERE status = 'SUCCESS' AND asset = 'USDC' ORDER BY id ASC;
+            WHERE status IN ('SUCCESS', 'SIMULATED') AND asset = 'USDC' ORDER BY id ASC;
         """)
         ops = [dict(r) for r in cur.fetchall()]
 
@@ -313,8 +335,8 @@ def get_agents_adjusted_performance(window_hours: float = 24.0) -> Dict[str, Dic
             if last_idx <= ref_idx:
                 return {"pnl_usd": 0.0, "pnl_pct": 0.0}
             ref_eq = rows[ref_idx][1]
-            lo = rows[ref_idx - 1][0] if ref_idx > 0 else rows[ref_idx][0]
-            hi = rows[last_idx - 1][0]
+            lo = rows[ref_idx - 1][0] if ref_idx > 0 else ""
+            hi = rows[last_idx][0]
             inflow = outflow = 0.0
             for o in ops:
                 if not (lo < o["created_at"] <= hi):

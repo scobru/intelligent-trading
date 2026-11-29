@@ -42,3 +42,34 @@ def test_performance_excludes_capital_transfers():
     assert perf["pnl_usd"] == 15.0  # 165 - 100 - 50
     assert perf["pnl_pct"] == 10.0  # 15 / (100 + 50)
     assert perf["pnl_window_usd"] > 0
+
+
+def test_performance_includes_simulated_and_cycle1_transfers():
+    with tempfile.TemporaryDirectory() as tmp:
+        old = config.SQLITE_DB_PATH
+        try:
+            config.SQLITE_DB_PATH = os.path.join(tmp, "t.db")
+            db_utils.init_db()
+            conn = db_utils.get_connection()
+            t0 = datetime.now(timezone.utc) - timedelta(hours=2)
+            # Cycle 1 rebalance logged right before Snapshot #1
+            conn.execute(
+                "INSERT INTO rebalance_operations (created_at, operation_type, from_agent, to_agent, amount, asset, status)"
+                " VALUES (?, 'REBALANCE_FUND', 'master_treasury', 'dca', 3500.0, 'USDC', 'SIMULATED')",
+                ((t0 - timedelta(milliseconds=50)).isoformat(),),
+            )
+            conn.execute(
+                "INSERT INTO agent_snapshots (created_at, agent_id, online, balance_usd, equity_usd) VALUES (?, 'dca', 1, 2500, 2500)",
+                (t0.isoformat(),),
+            )
+            conn.execute(
+                "INSERT INTO agent_snapshots (created_at, agent_id, online, balance_usd, equity_usd) VALUES (?, 'dca', 1, 5922.32, 5922.32)",
+                ((t0 + timedelta(minutes=15)).isoformat(),),
+            )
+            conn.commit()
+            conn.close()
+            perf = db_utils.get_agents_adjusted_performance(window_hours=24)["dca"]
+        finally:
+            config.SQLITE_DB_PATH = old
+    assert perf["pnl_usd"] == -77.68
+    assert perf["pnl_pct"] == -1.29

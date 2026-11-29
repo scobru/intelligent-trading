@@ -5,6 +5,7 @@ gas balancing, ribilanciamento dei capitali e trigger dei cicli degli agenti.
 """
 
 import argparse
+import json
 import logging
 import sys
 import time
@@ -53,6 +54,41 @@ class Coordinator:
         self.risk_engine = RiskEngine()
         self.gas_balancer = GasBalancer(w3=self.treasury.w3)
 
+    @staticmethod
+    def _fallback_eth_price(agents_status: Dict[str, Dict[str, Any]]) -> float:
+        """Recupera l'ultimo prezzo ETH noto dagli agenti o dall'ultimo snapshot SQLite."""
+        for aid in ("dca", "lp", "perp", "degen"):
+            raw = (agents_status.get(aid) or {}).get("raw") or {}
+            if not isinstance(raw, dict):
+                continue
+            prices = raw.get("prices") if isinstance(raw.get("prices"), dict) else {}
+            for key in ("ETH", "WETH"):
+                val = float(prices.get(key) or 0.0)
+                if val > 0:
+                    return val
+            if float(raw.get("current_price") or 0.0) > 0:
+                return float(raw["current_price"])
+            for ind in raw.get("indicators") or []:
+                if isinstance(ind, dict) and str(ind.get("ticker") or "").upper() == "ETH":
+                    val = float(ind.get("price") or 0.0)
+                    if val > 0:
+                        return val
+        try:
+            conn = db_utils.get_connection()
+            row = conn.execute(
+                "SELECT details_json FROM portfolio_snapshots ORDER BY id DESC LIMIT 1;"
+            ).fetchone()
+            conn.close()
+            if row and row["details_json"]:
+                details = json.loads(row["details_json"])
+                for section in ("regime_data", "risk_data", "treasury"):
+                    val = float((details.get(section) or {}).get("eth_price") or 0.0)
+                    if val > 0:
+                        return val
+        except Exception:
+            pass
+        return 0.0
+
     def run_cycle(self) -> Dict[str, Any]:
         """Esegue un ciclo completo di coordinamento e telemetria."""
         cycle_start = time.time()
@@ -63,6 +99,8 @@ class Coordinator:
         # 1. Recupero telemetria dai 6 agenti subordinati
         logger.info("1/8 Interrogazione dei %d agenti...", len(config.AGENTS))
         agents_status = self.agent_client.get_all_statuses()
+        # Timestamp di misura delle equity pre-riallocazione (Step 7 scrive rebalance_operations dopo)
+        cycle_ts = datetime.now(timezone.utc).isoformat()
         online_count = sum(1 for a in agents_status.values() if a.get("online"))
         offline = [aid for aid, a in agents_status.items() if not a.get("online")]
         logger.info("   -> %d/%d agenti online e operativi.%s", online_count, len(config.AGENTS),
@@ -72,7 +110,13 @@ class Coordinator:
         logger.info("2/8 Rilevamento Regime di Mercato e Prezzi Asset...")
         regime_data = self.regime_detector.detect_regime()
         regime = regime_data["regime"]
-        eth_price = float(regime_data.get("eth_price", 0.0) or 2650.0)
+        eth_price = float(regime_data.get("eth_price", 0.0) or 0.0)
+        if eth_price <= 0:
+            eth_price = self._fallback_eth_price(agents_status)
+            if eth_price > 0:
+                regime_data["eth_price"] = eth_price
+        if eth_price <= 0:
+            eth_price = 2650.0
         logger.info("   -> Regime: %s (Fear & Greed: %d, %s) | Prezzo ETH: $%.2f",
                     regime, regime_data["fear_and_greed"], regime_data["fear_and_greed_label"], eth_price)
 
@@ -190,7 +234,7 @@ class Coordinator:
         # 8. Salvataggio snapshot SQLite
         logger.info("8/8 Archiviazione snapshot di portafoglio...")
         consolidated_snapshot = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": cycle_ts,
             "total_net_worth_usd": risk_data["total_net_worth_usd"],
             "regime": regime,
             "fear_and_greed": regime_data["fear_and_greed"],

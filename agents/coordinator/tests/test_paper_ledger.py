@@ -59,3 +59,42 @@ def test_initial_ledger_splits_starting_capital(monkeypatch, tmp_path):
     st = _read()
     assert st["virtual_allocations"] == {"lp": 1500.0, "degen": 300.0}
     assert st["treasury_usdc"] + sum(st["virtual_allocations"].values()) == 10000.0
+
+
+def test_reconciles_removed_strategies_back_to_treasury(monkeypatch):
+    monkeypatch.setattr(config, "PAPER_TRADING", True)
+    monkeypatch.setattr(config, "AGENTS", {"dca": {}, "degen": {}, "perp": {}})
+    _ledger(5000.0, {"lp": 1500.0, "dca": 2500.0, "degen": 300.0, "perp": 700.0})
+    t = Treasury()
+    st = t.get_paper_state()
+    assert "lp" not in st["virtual_allocations"]
+    assert st["treasury_usdc"] == 6500.0
+    assert st["treasury_usdc"] + sum(st["virtual_allocations"].values()) == 10000.0
+
+
+def test_paper_ledger_accepts_initial_usd_key(monkeypatch):
+    monkeypatch.setattr(config, "PAPER_TRADING", True)
+    _ledger(0.0, {"perp": 700.0})
+    res = {"id": "perp", "equity_usd": 11000.0, "balance_usd": 5000.0}
+    AgentClient._apply_paper_ledger(res, {"initial_usd": 10000.0})
+    assert res["equity_usd"] == 770.0
+    assert res["balance_usd"] == 350.0
+    assert res["paper_allocation_usd"] == 700.0
+
+
+def test_degen_paper_equity_excludes_virtual_eth(monkeypatch):
+    monkeypatch.setattr(config, "PAPER_TRADING", True)
+    _ledger(0.0, {"degen": 1000.0})
+    client = AgentClient()
+    res = {"id": "degen", "wallet": "0x1", "positions": [], "positions_count": 0}
+    raw = {
+        "meta": {"mode": "paper", "paper": {"initial_usd": 10000.0}},
+        "usdc_balance": 6000.0,
+        "tokens_value_usd": 4000.0,
+        "eth_balance": 0.05,
+        "total_value": 10085.0,
+        "positions": [],
+    }
+    client._extract_metrics(res, raw, "degen")
+    assert res["equity_usd"] == 1000.0
+    assert res["balance_usd"] == 600.0

@@ -11,11 +11,13 @@ SERVICE_PID=""
 if [ "${PAPER_TRADING:-false}" = "true" ]; then
     echo "📝 PAPER attivo: conto virtuale, synfutures-service non avviato."
 else
-    # 1. Start SynFutures Node.js Microservice in background on port 3100
-    echo "[1/4] Starting SynFutures Node.js microservice on port 3100..."
+    # 1. Start SynFutures Node.js Microservice in background
+    # the multi-agent runner gives each agent its own port via SYNFUTURES_SERVICE_URL
+    SF_URL="${SYNFUTURES_SERVICE_URL:-http://localhost:3100}"
+    export SYNFUTURES_PORT="${SYNFUTURES_PORT:-${SF_URL##*:}}"
+    echo "[1/4] Starting SynFutures Node.js microservice on port ${SYNFUTURES_PORT}..."
     cd "$DIR/synfutures-service"
-    export SYNFUTURES_PORT="${SYNFUTURES_PORT:-3100}"
-    export SYNFUTURES_SERVICE_URL="http://localhost:${SYNFUTURES_PORT}"
+    export SYNFUTURES_SERVICE_URL="$SF_URL"
     if [ -d "dist" ]; then
         node dist/index.js &
     else

@@ -34,7 +34,7 @@ class RegimeDetector:
         return {"value": 50, "label": "Neutral", "prev_value": 50}
 
     def get_market_momentum(self) -> Dict[str, Any]:
-        """Recupera prezzo e variazione 24h per BTC ed ETH da Binance (o fallback)."""
+        """Recupera prezzo e variazione 24h per BTC ed ETH da Binance (con fallback Kraken/CoinGecko)."""
         metrics = {
             "btc_price": 0.0,
             "btc_change_24h": 0.0,
@@ -57,9 +57,40 @@ class RegimeDetector:
                 metrics["eth_price"] = float(d.get("lastPrice", 0.0))
                 metrics["eth_change_24h"] = float(d.get("priceChangePercent", 0.0))
 
-            metrics["success"] = True
+            if metrics["btc_price"] > 0 and metrics["eth_price"] > 0:
+                metrics["success"] = True
         except Exception as exc:
             logger.warning("Impossibile recuperare momentum da Binance: %s", exc)
+
+        # Fallback Kraken se Binance fallisce o restituisce prezzi nulli
+        if metrics["eth_price"] <= 0 or metrics["btc_price"] <= 0:
+            try:
+                r_krk = requests.get(
+                    "https://api.kraken.com/0/public/Ticker?pair=XBTUSD,ETHUSD",
+                    timeout=TIMEOUT_SECONDS,
+                )
+                if r_krk.status_code == 200:
+                    res = r_krk.json().get("result", {})
+                    for k, v in res.items():
+                        c = float((v.get("c") or [0])[0] or 0)
+                        o = float(v.get("o") or 0)
+                        chg = ((c - o) / o * 100.0) if o > 0 else 0.0
+                        if "XBT" in k and metrics["btc_price"] <= 0 and c > 0:
+                            metrics["btc_price"] = c
+                            metrics["btc_change_24h"] = round(chg, 2)
+                        elif "ETH" in k and metrics["eth_price"] <= 0 and c > 0:
+                            metrics["eth_price"] = c
+                            metrics["eth_change_24h"] = round(chg, 2)
+                    if metrics["eth_price"] > 0:
+                        metrics["success"] = True
+            except Exception as exc:
+                logger.warning("Fallback Kraken non riuscito: %s", exc)
+
+        # Fallback finale sull'ultimo risultato valido in memoria
+        if metrics["eth_price"] <= 0 and self.last_result.get("eth_price", 0.0) > 0:
+            metrics["eth_price"] = float(self.last_result["eth_price"])
+        if metrics["btc_price"] <= 0 and self.last_result.get("btc_price", 0.0) > 0:
+            metrics["btc_price"] = float(self.last_result["btc_price"])
 
         return metrics
 

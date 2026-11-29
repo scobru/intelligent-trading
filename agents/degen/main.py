@@ -148,12 +148,6 @@ def run_cycle():
         f"{json.dumps(exit_results, default=str) if exit_results else 'nessuna'}"
     )
 
-    try:
-        snapshot_id = db_utils.log_account_status(account_status)
-        print(f"[db_utils] Snapshot inserito con id={snapshot_id}")
-    except Exception as db_err:
-        print(f"[db_utils] Nota DB snapshot non salvato: {db_err}")
-
     # 5. Decisione
     with open("system_prompt.txt", encoding="utf-8") as f:
         system_prompt = f.read().format(portfolio_data, msg_info)

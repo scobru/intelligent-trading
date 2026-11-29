@@ -78,7 +78,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <style>:root { --primary: #f97316; --accent: #db2777; }</style>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://s3.tradingview.com/tv.js"></script>
-<script src="/static/dashboard.js?v=3"></script>
+<script src="/static/dashboard.js?v=7"></script>
 </head>
 <body>
 <header class="header">
@@ -224,7 +224,14 @@ function initTradingView() {
 }
 
 function renderChart() {
-  const h = data?.balance_history || [];
+  let h = (data?.balance_history || []).slice();
+  if (h.length === 1) {
+    const p = h[0];
+    const t = String(p.time || '');
+    const d = new Date(t.includes('T') || t.includes(' ') ? t.replace(' ', 'T') + (t.endsWith('Z') ? '' : 'Z') : Date.now());
+    const prev = isNaN(d.getTime()) ? t : new Date(d.getTime() - 60000).toISOString().slice(0, 19).replace('T', ' ');
+    h = [{ time: prev, total: p.total, balance: p.balance }, p];
+  }
   chart = ITA.lineChart(chart, $('equity'), h.map(p => time(p.time)), [
     { label: 'Valore totale', data: h.map(p => p.total) },
     { label: 'USDC liberi', data: h.map(p => p.balance) },
@@ -463,13 +470,17 @@ def get_db_data():
                 })
             data["positions"] = positions
 
-        # 2. Storico saldo (ultimi 50 snapshot)
+        # 2. Storico saldo (ultimi 200 snapshot; collassa duplicati nello stesso minuto)
         cur.execute("SELECT created_at, balance_usd, usdc_balance FROM account_snapshots ORDER BY id DESC LIMIT 200;")
-        data["balance_history"] = [
-            {"time": r["created_at"], "total": float(r["balance_usd"]),
-             "balance": float(r["usdc_balance"] or 0.0)}
-            for r in reversed(cur.fetchall())
-        ]
+        history = []
+        for r in reversed(cur.fetchall()):
+            pt = {"time": r["created_at"], "total": float(r["balance_usd"]),
+                  "balance": float(r["usdc_balance"] or 0.0)}
+            if history and str(history[-1]["time"])[:16] == str(pt["time"])[:16]:
+                history[-1] = pt
+            else:
+                history.append(pt)
+        data["balance_history"] = history
 
         # 3. Sentiment (da SQLite o fallback live cache)
         cur.execute("SELECT value, classification, sentiment_timestamp FROM sentiment_contexts ORDER BY id DESC LIMIT 1;")
@@ -641,6 +652,8 @@ def get_db_data():
         # 9. Controllo stato pausa
         data["is_paused"] = db_utils.is_bot_paused()
         data["pause_info"] = db_utils.get_pause_info()
+        data["meta"]["is_paused"] = data["is_paused"]
+        data["meta"]["pause_info"] = data["pause_info"]
 
         conn.close()
     except Exception as e:

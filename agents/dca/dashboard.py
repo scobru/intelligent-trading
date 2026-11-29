@@ -133,7 +133,7 @@ HTML = r"""<!DOCTYPE html>
 .tag-ok { background: rgba(59,130,246,0.2); color: #3b82f6; }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-<script src="/static/dashboard.js?v=5"></script>
+<script src="/static/dashboard.js?v=7"></script>
 </head>
 <body>
 <header class="header">
@@ -234,14 +234,20 @@ function renderStatus(s) {
   if (paper && s.mode === 'paper') {
     $('paper-panel').hidden = false;
     $('total-sub').innerHTML = `<span class="${cls(paper.pnl_usd)}">${signedUsd(paper.pnl_usd)} (${paper.pnl_pct}%)</span> da inizio`;
-    $('paper-grid').innerHTML = `
-      <div><span class="lbl">Iniziale:</span> ${usd(paper.initial_usdc)}</div>
-      <div><span class="lbl">Operazioni:</span> ${paper.operations}</div>
-      <div><span class="lbl">Gas simulato:</span> ${usd(paper.gas_spent_usd)}</div>
-    `;
+    const pnlPct = paper.initial_usdc > 0 ? (paper.pnl_usd / paper.initial_usdc * 100) : null;
+    const cells = [
+      ['Capitale iniziale', usd(paper.initial_usdc)],
+      ['Valore attuale', usd(paper.current_value_usd ?? s.total_value_usd)],
+      ['P&L', `<span class="${cls(paper.pnl_usd)}">${signedUsd(paper.pnl_usd)} <small>${ITA.signedPct(pnlPct)}</small></span>`],
+      ['Operazioni simulate', paper.operations ?? '--'],
+      ['Gas simulato', usd(paper.gas_spent_usd)],
+      ['Attivo da', ITA.since(paper.created_at)],
+    ];
+    $('paper-grid').innerHTML = cells.map(([k, v]) => `<div class="cell"><span>${esc(k)}</span><b>${v}</b></div>`).join('');
   } else {
     $('total-sub').textContent = 'Live wallet Base';
   }
+  if (ITA.renderPause) ITA.renderPause(Boolean(s.is_paused), s.pause_info);
 
   // Sentiment F&G
   const fng = s.sentiment || {};
@@ -400,8 +406,16 @@ function renderOps(ops) {
 
 function renderChart(points) {
   if (!points || !points.length) return;
-  chart = ITA.lineChart(chart, $('equity'), points.map(p => time(p.created_at)), [
-    { label: 'Valore totale', data: points.map(p => p.total_value_usd) }
+  let list = points.slice();
+  if (list.length === 1) {
+    const p = list[0];
+    const t = String(p.created_at || '');
+    const d = new Date(t.includes('T') || t.includes(' ') ? t.replace(' ', 'T') + (t.endsWith('Z') ? '' : 'Z') : Date.now());
+    const prev = isNaN(d.getTime()) ? t : new Date(d.getTime() - 60000).toISOString().slice(0, 19).replace('T', ' ');
+    list = [{ created_at: prev, total_value_usd: p.total_value_usd }, p];
+  }
+  chart = ITA.lineChart(chart, $('equity'), list.map(p => time(p.created_at)), [
+    { label: 'Valore totale', data: list.map(p => p.total_value_usd) }
   ]);
 }
 
@@ -422,26 +436,37 @@ async function refresh() {
   }
 }
 
+function getStoredToken() {
+  let token = '';
+  try { token = localStorage.getItem('runToken') || ''; } catch (e) {}
+  if (!token) token = prompt('Inserisci il DASHBOARD_RUN_TOKEN (se configurato):') || '';
+  return token;
+}
+
 $('run').addEventListener('click', async () => {
-  const token = prompt('Inserisci il DASHBOARD_RUN_TOKEN (se configurato):') || '';
+  const token = getStoredToken();
+  if (!token) return;
   try {
     const res = await fetch('/api/run', {
       method: 'POST',
       headers: { 'Authorization': 'Bearer ' + token, 'X-Run-Token': token }
     });
     if (res.ok) {
+      try { localStorage.setItem('runToken', token); } catch (e) {}
       alert('Ciclo avviato in background.');
       setTimeout(refresh, 2500);
       setTimeout(refresh, 6000);
       setTimeout(refresh, 10000);
     } else {
+      if (res.status === 403) try { localStorage.removeItem('runToken'); } catch (e) {}
       alert('Avvio rifiutato (token non valido).');
     }
   } catch(e) { alert('Errore: ' + e); }
 });
 
 $('recal-btn').addEventListener('click', async () => {
-  const token = prompt('Inserisci il DASHBOARD_RUN_TOKEN (se configurato):') || '';
+  const token = getStoredToken();
+  if (!token) return;
   try {
     const res = await fetch('/api/ai_recalibrate', {
       method: 'POST',
@@ -449,10 +474,12 @@ $('recal-btn').addEventListener('click', async () => {
     });
     const data = await res.json();
     if (res.ok && data.status === 'success') {
+      try { localStorage.setItem('runToken', token); } catch (e) {}
       alert('🎯 Pesi aggiornati con successo dall\'AI!\n\nRationale: ' + (data.rationale || ''));
       refresh();
       setTimeout(refresh, 2000);
     } else {
+      if (res.status === 403) try { localStorage.removeItem('runToken'); } catch (e) {}
       alert('Ricalibrazione: ' + (data.message || data.error || 'Errore o autorizzazione negata'));
     }
   } catch(e) { alert('Errore: ' + e); }

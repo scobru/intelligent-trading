@@ -117,13 +117,6 @@ try:
     stop_losses = check_stop_loss(account_status)
     portfolio_data = f"{json.dumps(account_status)}\n Stop Loss attivati 15 min fa: {stop_losses}"
 
-    # Registra snapshot iniziale nel database (se configurato)
-    try:
-        snapshot_id = db_utils.log_account_status(account_status)
-        print(f"[db_utils] Snapshot inserito con id={snapshot_id}")
-    except Exception as db_err:
-        print(f"[db_utils] Nota DB snapshot non salvato: {db_err}")
-
     # Creazione System prompt
     with open("system_prompt.txt", "r") as f:
         system_prompt_template = f.read()

@@ -95,6 +95,54 @@
     renderPaper(meta.mode === 'paper' ? meta.paper : null);
     // in paper il gas e' virtuale: il wallet vero non va tenuto d'occhio
     renderWallet(meta.mode === 'paper' ? null : meta.wallet);
+    renderPause(Boolean(meta.is_paused), meta.pause_info);
+  }
+
+  function renderPause(isPaused, info) {
+    let banner = $('pause-banner');
+    if (!isPaused) {
+      if (banner) banner.hidden = true;
+      return;
+    }
+    if (!banner) {
+      banner = document.createElement('section');
+      banner.id = 'pause-banner';
+      banner.className = 'card';
+      banner.style.cssText = 'border-color: rgba(245,158,11,.55); background: rgba(245,158,11,.08); margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;';
+      const header = document.querySelector('header.header');
+      if (header && header.nextSibling) header.parentNode.insertBefore(banner, header.nextSibling);
+      else document.body.prepend(banner);
+    }
+    banner.hidden = false;
+    const reason = (info && info.reason) ? info.reason : 'Bot messo in pausa (Circuit Breaker o pausa manuale)';
+    const when = (info && info.paused_at) ? ' • dal ' + time(info.paused_at) + ' UTC' : '';
+    banner.innerHTML = `
+      <div>
+        <span class="badge b-warn">⏸️ BOT IN PAUSA</span>
+        <span style="margin-left:8px; color:var(--text);">${esc(reason)}</span>
+        <small>${esc(when)}</small>
+      </div>
+      <button class="btn" id="resume-bot-btn" style="background: var(--success);">▶️ Ripristina bot</button>
+    `;
+    const rbtn = $('resume-bot-btn');
+    if (rbtn) {
+      rbtn.addEventListener('click', async () => {
+        let token = '';
+        try { token = localStorage.getItem('runToken') || ''; } catch (e) {}
+        if (!token) token = prompt('Token di autorizzazione (DASHBOARD_RUN_TOKEN):') || '';
+        if (!token) return;
+        const r = await fetch('/api/resume', { method: 'POST', headers: { 'X-Run-Token': token } });
+        const body = await r.json().catch(() => ({}));
+        if (r.ok) {
+          try { localStorage.setItem('runToken', token); } catch (e) {}
+          banner.hidden = true;
+          location.reload();
+        } else {
+          if (r.status === 403) try { localStorage.removeItem('runToken'); } catch (e) {}
+          alert(body.message || r.statusText || 'Operazione rifiutata');
+        }
+      });
+    }
   }
 
   // Wallet del bot: ETH per il gas, con avviso quando va ricaricato
@@ -215,6 +263,6 @@
   }
 
   window.ITA = { $, esc, isNum, usd, signedUsd, pct, signedPct, big, price, cls, time, empty, cssVar,
-                 since, statusBadge, sideBadge, renderMeta, renderPaper, renderWallet, renderErrors, setupRun,
+                 since, statusBadge, sideBadge, renderMeta, renderPaper, renderWallet, renderPause, renderErrors, setupRun,
                  setupTabs, lineChart };
 })();

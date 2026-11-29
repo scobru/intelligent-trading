@@ -38,8 +38,8 @@ class GasBalancer:
             wallet = st.get("wallet", "").strip()
             gas_eth = float(st.get("gas_eth", 0.0) or 0.0)
 
-            # Query live on-chain se Web3 e indirizzo valido
-            if self.w3 and wallet and Web3.is_address(wallet):
+            # Query live on-chain solo fuori dal paper trading (in paper il gas e' virtuale)
+            if not config.PAPER_TRADING and self.w3 and wallet and Web3.is_address(wallet):
                 try:
                     bal_wei = self.w3.eth.get_balance(Web3.to_checksum_address(wallet))
                     gas_eth = float(Web3.from_wei(bal_wei, "ether"))
@@ -81,8 +81,8 @@ class GasBalancer:
 
         needy_bots.sort(key=lambda aid: current_gas_balances[aid])
 
-        # Se il refuel automatico è disattivato o non ci sono bot bisognosi, ritorna subito
-        if not self.auto_refuel or not needy_bots or not treasury_executor:
+        # Se siamo in paper trading, il refuel automatico e' disattivato, o non ci sono bot bisognosi, ritorna subito
+        if config.PAPER_TRADING or not self.auto_refuel or not needy_bots or not treasury_executor:
             return {
                 "wallets": list(wallet_reports.values()),
                 "refuels_performed": 0,

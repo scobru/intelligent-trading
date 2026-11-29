@@ -901,21 +901,17 @@ class MasterDashboardHandler(BaseHTTPRequestHandler):
                         pass
             if _latest_status_cache:
                 _latest_status_cache["performance"] = db_utils.get_agents_adjusted_performance()
-            # Arricchisci agenti con PnL storico se non già presente
+            # Aggiorna PnL storico agenti dal DB (include l'ultimo snapshot appena salvato)
             if _latest_status_cache and _latest_status_cache.get("agents"):
                 try:
                     agents = _latest_status_cache["agents"]
-                    needs_pnl = any(
-                        "pnl_pct" not in a for a in agents.values()
-                    )
-                    if needs_pnl:
-                        agents_pnl = db_utils.get_agents_historical_pnl()
-                        for aid, pnl_data in agents_pnl.items():
-                            if aid in agents:
-                                agents[aid]["pnl_usd"] = pnl_data.get("pnl_usd", 0.0)
-                                agents[aid]["pnl_pct"] = pnl_data.get("pnl_pct")
-                                agents[aid]["initial_equity_usd"] = pnl_data.get("initial_equity_usd", 0.0)
-                                agents[aid]["snapshots_count"] = pnl_data.get("snapshots_count", 0)
+                    agents_pnl = db_utils.get_agents_historical_pnl()
+                    for aid, pnl_data in agents_pnl.items():
+                        if aid in agents:
+                            agents[aid]["pnl_usd"] = pnl_data.get("pnl_usd", 0.0)
+                            agents[aid]["pnl_pct"] = pnl_data.get("pnl_pct")
+                            agents[aid]["initial_equity_usd"] = pnl_data.get("initial_equity_usd", 0.0)
+                            agents[aid]["snapshots_count"] = pnl_data.get("snapshots_count", 0)
                 except Exception:
                     pass
             payload = dict(_latest_status_cache or {})

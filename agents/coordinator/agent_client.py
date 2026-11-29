@@ -210,9 +210,18 @@ class AgentClient:
 
         elif agent_id == "degen":
             # intelligent-trading-agent-degen
-            # Chiavi: total_value, balance, usdc_balance, positions
+            # Chiavi: total_value, balance, usdc_balance, tokens_value_usd, positions
             bal = float(raw.get("usdc_balance", 0.0) or raw.get("balance", 0.0) or 0.0)
-            tot = float(raw.get("total_value", 0.0) or raw.get("balance", 0.0) or bal)
+            is_paper = meta.get("mode") == "paper" or bool(raw.get("paper_trading"))
+            if is_paper and raw.get("tokens_value_usd") is not None and raw.get("usdc_balance") is not None:
+                # In paper mode, total_value includes virtual gas ETH; operational equity is USDC + tokens
+                tot = float(raw.get("usdc_balance") or 0.0) + float(raw.get("tokens_value_usd") or 0.0)
+            else:
+                tot = float(raw.get("total_value", 0.0) or raw.get("balance", 0.0) or bal)
+                if is_paper and raw.get("eth_balance") is not None:
+                    eth_px = float(wallet_info.get("eth_usd") or 0.0)
+                    if eth_px > 0 and tot > eth_px:
+                        tot -= eth_px
             res["balance_usd"] = bal
             res["equity_usd"] = tot
             pos = raw.get("positions", [])
@@ -240,10 +249,12 @@ class AgentClient:
                 allocs = json.load(fh).get("virtual_allocations", {})
         except (OSError, ValueError):
             return
-        start = float(paper.get("initial_usdc") or config.PAPER_START_USDC)
+        start = float(paper.get("initial_usdc") or paper.get("initial_usd") or config.PAPER_START_USDC)
         if start <= 0:
             return
-        scale = float(allocs.get(res["id"], 0.0)) / start
+        alloc_usd = float(allocs.get(res["id"], 0.0))
+        scale = alloc_usd / start
+        res["paper_allocation_usd"] = round(alloc_usd, 2)
         res["paper_scale"] = scale  # risk engine scales position exposure the same way
         res["equity_usd"] = round(res["equity_usd"] * scale, 2)
         res["balance_usd"] = round(res["balance_usd"] * scale, 2)

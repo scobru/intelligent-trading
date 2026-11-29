@@ -310,6 +310,10 @@ class CapitalAllocator:
 
         # 3. Rebalancing standard tra surplus e deficit
         # Se abbiamo liquidita' inattiva in Master Treasury o in bot in surplus non ancora gestiti, finanziamo i bot sottopesati
+        avail_treasury = float(treasury_cash_usd)
+        avail_overweight = {
+            aid: float(surplus) for aid, surplus in overweight if aid not in handled_overweight
+        }
         for agent_id, deficit in underweight:
             # Calcola quanto deficit è già stato coperto da sweep precedenti destinati a questo agente
             already_funded = sum(a.get("amount_usd", 0.0) for a in actions if a.get("to_agent") == agent_id)
@@ -329,11 +333,14 @@ class CapitalAllocator:
             # 1. Master Treasury se ha saldo disponibile
             # 2. Altrimenti, l'agente con il surplus più cospicuo tra quelli non ancora gestiti
             source = None
-            remaining_overweight = [o for o in overweight if o[0] not in handled_overweight]
+            remaining_overweight = [
+                (aid, amt) for aid, amt in avail_overweight.items()
+                if aid not in handled_overweight and amt >= self.min_rebalance_usd
+            ]
 
-            if treasury_cash_usd >= 5.0:
+            if avail_treasury >= 5.0:
                 source = "master_treasury"
-                amount_to_fund = min(remaining_deficit, treasury_cash_usd)
+                amount_to_fund = min(remaining_deficit, avail_treasury)
             elif remaining_overweight:
                 sorted_over = sorted(remaining_overweight, key=lambda x: x[1], reverse=True)
                 source = sorted_over[0][0]
@@ -352,8 +359,12 @@ class CapitalAllocator:
                     "asset": "USDC",
                     "reason": f"Ribilanciamento capitale: {source.upper()} finanzia {agent_id.upper()} (deficit residuo: ${remaining_deficit:.2f})."
                 })
-                if source != "master_treasury":
-                    handled_overweight.add(source)
+                if source == "master_treasury":
+                    avail_treasury = max(0.0, avail_treasury - amount_to_fund)
+                else:
+                    avail_overweight[source] = max(0.0, avail_overweight[source] - amount_to_fund)
+                    if avail_overweight[source] < self.min_rebalance_usd:
+                        handled_overweight.add(source)
 
         rebalance_needed = len(actions) > 0
 

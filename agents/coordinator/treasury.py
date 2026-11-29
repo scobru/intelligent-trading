@@ -44,6 +44,19 @@ class Treasury:
         self.paper_file = Path(config.PAPER_ACCOUNT_FILE)
         self._init_paper_state()
 
+    def _reconcile_paper_state(self, state: Dict[str, Any]) -> Dict[str, Any]:
+        """Riconcilia virtual_allocations con config.AGENTS: eventuali strategie rimosse
+        da STRATEGIES restituiscono il loro capitale alla Master Treasury."""
+        allocs = state.setdefault("virtual_allocations", {})
+        changed = False
+        for k in list(allocs.keys()):
+            if k not in config.AGENTS:
+                state["treasury_usdc"] = float(state.get("treasury_usdc", 0.0)) + float(allocs.pop(k) or 0.0)
+                changed = True
+        if changed:
+            self.save_paper_state(state)
+        return state
+
     def _init_paper_state(self) -> None:
         """Inizializza il file paper_treasury.json se in modalita' paper trading."""
         if not config.PAPER_TRADING:
@@ -69,6 +82,14 @@ class Treasury:
             }
             with open(self.paper_file, "w", encoding="utf-8") as f:
                 json.dump(initial_state, f, indent=2)
+        else:
+            try:
+                with open(self.paper_file, "r", encoding="utf-8") as f:
+                    state = json.load(f)
+                if isinstance(state, dict):
+                    self._reconcile_paper_state(state)
+            except Exception:
+                pass
 
     def get_paper_state(self) -> Dict[str, Any]:
         """Legge lo stato virtuale paper."""
@@ -76,7 +97,8 @@ class Treasury:
             self._init_paper_state()
         try:
             with open(self.paper_file, "r", encoding="utf-8") as f:
-                return json.load(f)
+                state = json.load(f)
+                return self._reconcile_paper_state(state) if isinstance(state, dict) else {"treasury_usdc": 0.0, "virtual_allocations": {}}
         except Exception:
             return {"treasury_usdc": 0.0, "virtual_allocations": {}}
 
