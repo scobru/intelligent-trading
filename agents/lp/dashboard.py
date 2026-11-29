@@ -165,7 +165,7 @@ HTML = r"""<!DOCTYPE html>
 }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-<script src="/static/dashboard.js?v=4"></script>
+<script src="/static/dashboard.js?v=7"></script>
 </head>
 <body>
 <header class="header">
@@ -551,16 +551,24 @@ async function switchPool(t0, t1, fee) {
 
 function renderChart(points) {
   if (!points || !points.length) return;
-  const labels = points.map(p => time(p.created_at));
+  let list = points.slice();
+  if (list.length === 1) {
+    const p = list[0];
+    const t = String(p.created_at || '');
+    const d = new Date(t.includes('T') || t.includes(' ') ? t.replace(' ', 'T') + (t.endsWith('Z') ? '' : 'Z') : Date.now());
+    const prev = isNaN(d.getTime()) ? t : new Date(d.getTime() - 60000).toISOString().slice(0, 19).replace('T', ' ');
+    list = [{ created_at: prev, total_equity_usd: p.total_equity_usd, position_value_usd: p.position_value_usd, current_price: p.current_price }, p];
+  }
+  const labels = list.map(p => time(p.created_at));
 
   if (chartTab === 'equity') {
     chart = ITA.lineChart(chart, $('equity'), labels, [
-      { label: 'Capitale Totale ($)', data: points.map(p => p.total_equity_usd) },
-      { label: 'Valore Posizione LP ($)', data: points.map(p => p.position_value_usd) },
+      { label: 'Capitale Totale ($)', data: list.map(p => p.total_equity_usd) },
+      { label: 'Valore Posizione LP ($)', data: list.map(p => p.position_value_usd) },
     ]);
   } else {
     chart = ITA.lineChart(chart, $('equity'), labels, [
-      { label: 'Prezzo ($)', data: points.map(p => p.current_price) },
+      { label: 'Prezzo ($)', data: list.map(p => p.current_price) },
     ]);
   }
 }
@@ -648,6 +656,107 @@ def _iso_or_none(ts: Any) -> Optional[str]:
         return str(ts)
 
 
+def _get_coordinator_allocation(agent_id: str) -> Optional[float]:
+    """Legge l'allocazione virtuale corrente dal ledger del Master Coordinator (se presente)."""
+    candidates = [
+        os.getenv("COORDINATOR_PAPER_LEDGER", "").strip(),
+        "/data/coordinator/paper_treasury.json",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "coordinator", "data", "paper_treasury.json"),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "coordinator", "paper_treasury.json"),
+    ]
+    for path in candidates:
+        if not path or not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                allocs = (json.load(fh) or {}).get("virtual_allocations") or {}
+            if agent_id in allocs and allocs[agent_id] is not None:
+                return float(allocs[agent_id])
+        except Exception:
+            continue
+    return None
+
+
+def _scale_lp_payload(st: Dict[str, Any], equity: Optional[list] = None) -> tuple:
+    """Allinea lo stato paper LP al budget allocato dal Coordinator ed esclude ETH gas dall'equity."""
+    if not isinstance(st, dict) or st.get("mode") != "paper":
+        return st, equity or []
+
+    st = dict(st)
+    equity_out = [dict(pt) for pt in (equity or [])]
+    p = dict(st.get("paper") or {})
+    balances = dict(st.get("balances") or {})
+    pos = dict(st.get("position") or {})
+    px = float(st.get("current_price") or 0.0)
+
+    # Calcola equity operativa senza eventuale ETH gas di snapshot vecchi
+    u_bal = float(balances.get("USDC") or 0.0)
+    w_bal = float(balances.get("WETH") or 0.0) * px
+    pos_val = float(pos.get("current_lp_value_usd") or 0.0) if pos.get("has_position") else 0.0
+    uncoll = float(pos.get("fees_collected_usd") or 0.0) if pos.get("has_position") else 0.0
+    raw_eq = float(p.get("total_equity_usd") or st.get("total_equity_usd") or 0.0)
+    eth_val = float(balances.get("ETH") or 0.0) * px
+    if balances and eth_val > 0 and raw_eq > 0 and abs((u_bal + w_bal + pos_val + uncoll + eth_val) - raw_eq) < 2.0:
+        op_eq = round(u_bal + w_bal + pos_val + uncoll, 2)
+        st["total_equity_usd"] = op_eq
+        st["total_value_usd"] = op_eq
+        if p:
+            p["total_equity_usd"] = op_eq
+            p["wallet_value_usd"] = round(u_bal + w_bal, 2)
+    else:
+        op_eq = raw_eq
+
+    raw_init = float(p.get("initial_usdc") or p.get("initial_equity_usd") or config.PAPER_START_USDC)
+    if p:
+        p["initial_usdc"] = round(raw_init, 2)
+        p["initial_equity_usd"] = round(raw_init, 2)
+        if p.get("pnl_usd") is None and raw_init > 0:
+            p["pnl_usd"] = round(op_eq - raw_init, 2)
+            p["total_pnl_usd"] = p["pnl_usd"]
+
+    alloc_usd = _get_coordinator_allocation("lp")
+    if alloc_usd is not None and alloc_usd > 0 and raw_init > 0 and abs(alloc_usd - raw_init) > 0.01:
+        scale = alloc_usd / raw_init
+        st["total_equity_usd"] = round(float(st.get("total_equity_usd") or 0.0) * scale, 2)
+        st["total_value_usd"] = st["total_equity_usd"]
+        if st.get("total_fees_collected_usd") is not None:
+            st["total_fees_collected_usd"] = round(float(st["total_fees_collected_usd"]) * scale, 2)
+        if balances:
+            for k in ("USDC", "WETH"):
+                if k in balances and balances[k] is not None:
+                    balances[k] = float(balances[k]) * scale
+            st["balances"] = balances
+        if pos:
+            for k in ("current_lp_value_usd", "entry_value_usd", "amount0", "amount1",
+                      "fees_collected_usd", "uncollected_fees_usd", "net_pnl_usd"):
+                if pos.get(k) is not None:
+                    pos[k] = round(float(pos[k]) * scale, 6 if k in ("amount0", "amount1") else 2)
+            st["position"] = pos
+        if p:
+            p["initial_usdc"] = round(alloc_usd, 2)
+            p["initial_equity_usd"] = round(alloc_usd, 2)
+            p["total_equity_usd"] = st["total_equity_usd"]
+            if p.get("wallet_value_usd") is not None:
+                p["wallet_value_usd"] = round(float(p["wallet_value_usd"]) * scale, 2)
+            if p.get("position_value_usd") is not None:
+                p["position_value_usd"] = round(float(p["position_value_usd"]) * scale, 2)
+            if p.get("total_fees_earned_usd") is not None:
+                p["total_fees_earned_usd"] = round(float(p["total_fees_earned_usd"]) * scale, 2)
+            if p.get("gas_spent_usd") is not None:
+                p["gas_spent_usd"] = round(float(p["gas_spent_usd"]) * scale, 4)
+            p["pnl_usd"] = round(st["total_equity_usd"] - alloc_usd, 2)
+            p["total_pnl_usd"] = p["pnl_usd"]
+        for pt in equity_out:
+            if pt.get("total_equity_usd") is not None:
+                pt["total_equity_usd"] = round(float(pt["total_equity_usd"]) * scale, 2)
+            if pt.get("position_value_usd") is not None:
+                pt["position_value_usd"] = round(float(pt["position_value_usd"]) * scale, 2)
+
+    if p:
+        st["paper"] = p
+    return st, equity_out
+
+
 def build_meta(data: Dict[str, Any]) -> Dict[str, Any]:
     status = data.get("status") or {}
     mode = status.get("mode")
@@ -657,10 +766,12 @@ def build_meta(data: Dict[str, Any]) -> Dict[str, Any]:
     paper = None
     if mode == "paper":
         p = status.get("paper") or {}
+        init_usd = p.get("initial_equity_usd", p.get("initial_usdc", config.PAPER_START_USDC))
         paper = {
-            "initial_usd": p.get("initial_equity_usd", config.PAPER_START_USDC),
+            "initial_usd": init_usd,
+            "initial_usdc": init_usd,
             "value_usd": p.get("total_equity_usd", status.get("total_equity_usd")),
-            "pnl_usd": p.get("pnl_usd"),
+            "pnl_usd": p.get("pnl_usd", p.get("total_pnl_usd")),
             "operations": p.get("operations", 0),
             "costs_usd": p.get("gas_spent_usd", 0.0),
             "costs_label": "Gas simulato",
@@ -693,6 +804,8 @@ def build_meta(data: Dict[str, Any]) -> Dict[str, Any]:
         "run_enabled": True,
         "paper": paper,
         "wallet": wallet,
+        "is_paused": bool(data.get("is_paused")),
+        "pause_info": data.get("pause_info") or {},
     }
 
 
@@ -757,19 +870,27 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     st = dict(self.manager.get_status(max_age=config.STATUS_CACHE_TTL_SECONDS))
                 elif not st:
                     st = {}
-                meta = build_meta({"status": st, "snapshot_at": db_data.get("snapshot_at")})
+                st, eq_points = _scale_lp_payload(st, db_data.get("equity", []))
+                is_paused = db_utils.is_bot_paused()
+                pause_info = db_utils.get_pause_info()
+                meta = build_meta({
+                    "status": st,
+                    "snapshot_at": db_data.get("snapshot_at"),
+                    "is_paused": is_paused,
+                    "pause_info": pause_info,
+                })
                 pools_data = pool_scanner.scanner.scan()
                 payload = {
                     "status": st,
                     "snapshot_at": _iso_or_none(db_data.get("snapshot_at") or time.time()),
-                    "equity": db_data.get("equity", []),
+                    "equity": eq_points,
                     "operations": db_data.get("operations", []),
                     "pools": pools_data,
                     "meta": meta,
                     "run_enabled": True,
                 }
-                payload["is_paused"] = db_utils.is_bot_paused()
-                payload["pause_info"] = db_utils.get_pause_info()
+                payload["is_paused"] = is_paused
+                payload["pause_info"] = pause_info
                 self._send_json(200, payload)
             except (BrokenPipeError, ConnectionResetError):
                 logger.debug("Client disconnesso durante /api/data")
@@ -785,6 +906,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     st = dict(self.manager.get_status(max_age=config.STATUS_CACHE_TTL_SECONDS))
                 elif not st:
                     st = {}
+                st, _ = _scale_lp_payload(st)
                 st["is_paused"] = db_utils.is_bot_paused()
                 st["pause_info"] = db_utils.get_pause_info()
                 self._send_json(200, st)

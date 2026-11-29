@@ -62,7 +62,7 @@ HTML = r"""<!DOCTYPE html>
 <link rel="stylesheet" href="/static/dashboard.css?v=6">
 <style>:root { --primary: #10b981; --accent: #14b8a6; }</style>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-<script src="/static/dashboard.js?v=3"></script>
+<script src="/static/dashboard.js?v=7"></script>
 </head>
 <body>
 <header class="header">
@@ -202,9 +202,17 @@ function renderPools() {
 }
 
 function renderChart(points) {
-  chart = ITA.lineChart(chart, $('equity'), points.map(p => time(p.created_at)), [
-    { label: 'Valore totale', data: points.map(p => p.total_value_usd) },
-    { label: 'Investito', data: points.map(p => p.invested_usd) },
+  let list = (points || []).slice();
+  if (list.length === 1) {
+    const p = list[0];
+    const t = String(p.created_at || '');
+    const d = new Date(t.includes('T') || t.includes(' ') ? t.replace(' ', 'T') + (t.endsWith('Z') ? '' : 'Z') : Date.now());
+    const prev = isNaN(d.getTime()) ? t : new Date(d.getTime() - 60000).toISOString().slice(0, 19).replace('T', ' ');
+    list = [{ created_at: prev, total_value_usd: p.total_value_usd, invested_usd: p.invested_usd }, p];
+  }
+  chart = ITA.lineChart(chart, $('equity'), list.map(p => time(p.created_at)), [
+    { label: 'Valore totale', data: list.map(p => p.total_value_usd) },
+    { label: 'Investito', data: list.map(p => p.invested_usd) },
   ]);
 }
 
@@ -247,6 +255,75 @@ setInterval(load, 30000);
 """
 
 
+def _get_coordinator_allocation(agent_id: str):
+    """Legge l'allocazione virtuale corrente dal ledger del Master Coordinator (se presente)."""
+    candidates = [
+        os.getenv("COORDINATOR_PAPER_LEDGER", "").strip(),
+        "/data/coordinator/paper_treasury.json",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "coordinator", "data", "paper_treasury.json"),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "coordinator", "paper_treasury.json"),
+    ]
+    for path in candidates:
+        if not path or not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                allocs = (json.load(fh) or {}).get("virtual_allocations") or {}
+            if agent_id in allocs and allocs[agent_id] is not None:
+                return float(allocs[agent_id])
+        except Exception:
+            continue
+    return None
+
+
+def _scale_yield_data(data: dict) -> dict:
+    """Allinea i dati paper Yield al budget assegnato dal Master Coordinator."""
+    status = data.get("status")
+    if not isinstance(status, dict) or status.get("mode") != "paper":
+        return data
+    p = dict(status.get("paper") or {})
+    raw_init = float(p.get("initial_usdc") or config.PAPER_START_USDC)
+    alloc_usd = _get_coordinator_allocation("yield")
+    if alloc_usd is None or alloc_usd <= 0 or raw_init <= 0 or abs(alloc_usd - raw_init) <= 0.01:
+        return data
+
+    scale = alloc_usd / raw_init
+    data = dict(data)
+    status = dict(status)
+    for k in ("total_value_usd", "idle_usd", "invested_usd", "usdc_balance",
+              "est_yearly_usd", "pnl_since_start_usd"):
+        if status.get(k) is not None:
+            status[k] = round(float(status[k]) * scale, 2)
+    if p:
+        p["initial_usdc"] = round(alloc_usd, 2)
+        if p.get("yield_earned_usd") is not None:
+            p["yield_earned_usd"] = round(float(p["yield_earned_usd"]) * scale, 4)
+        if p.get("gas_spent_usd") is not None:
+            p["gas_spent_usd"] = round(float(p["gas_spent_usd"]) * scale, 4)
+        if p.get("invested_usd") is not None:
+            p["invested_usd"] = round(float(p["invested_usd"]) * scale, 2)
+        status["paper"] = p
+    positions = []
+    for pos in status.get("positions") or []:
+        np = dict(pos)
+        for k in ("value_usd", "deposited_usd", "pnl_usd", "withdrawable_usd"):
+            if np.get(k) is not None:
+                np[k] = round(float(np[k]) * scale, 4 if k == "pnl_usd" else 2)
+        positions.append(np)
+    status["positions"] = positions
+    data["status"] = status
+
+    equity = []
+    for pt in data.get("equity") or []:
+        npt = dict(pt)
+        for k in ("total_value_usd", "invested_usd"):
+            if npt.get(k) is not None:
+                npt[k] = round(float(npt[k]) * scale, 2)
+        equity.append(npt)
+    data["equity"] = equity
+    return data
+
+
 def build_meta(data):
     """Blocco "meta" nello schema comune alle dashboard dei tre agenti."""
     status = data.get("status") or {}
@@ -256,8 +333,10 @@ def build_meta(data):
     paper = None
     if mode == "paper":
         p = status.get("paper") or {}
+        init_usd = p.get("initial_usdc")
         paper = {
-            "initial_usd": p.get("initial_usdc"),
+            "initial_usd": init_usd,
+            "initial_usdc": init_usd,
             "value_usd": status.get("total_value_usd"),
             "pnl_usd": status.get("pnl_since_start_usd"),
             "operations": p.get("operations"),
@@ -272,7 +351,7 @@ def build_meta(data):
                     "in USD: per vault su WETH/cbBTC non si simula l'oscillazione di prezzo; gas forfettario.",
         }
     wallet = None
-    if status.get("eth_balance") is not None:
+    if mode != "paper" and status.get("eth_balance") is not None:
         eth = float(status["eth_balance"])
         prices = status.get("prices") or {}
         eth_px = prices.get("WETH") or prices.get("ETH")
@@ -285,7 +364,8 @@ def build_meta(data):
             "extra": [["USDC nel wallet", f"${float(status.get('usdc_balance') or 0):,.2f}"]],
         }
     return {"mode": mode, "updated_at": data.get("snapshot_at"),
-            "run_enabled": bool(RUN_TOKEN), "paper": paper, "wallet": wallet}
+            "run_enabled": bool(RUN_TOKEN), "paper": paper, "wallet": wallet,
+            "is_paused": bool(data.get("is_paused")), "pause_info": data.get("pause_info") or {}}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -315,10 +395,11 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self._json(500, {"error": str(exc)})
                 return
+            data = _scale_yield_data(data)
             data["run_enabled"] = bool(RUN_TOKEN)
-            data["meta"] = build_meta(data)
             data["is_paused"] = db_utils.is_bot_paused()
             data["pause_info"] = db_utils.get_pause_info()
+            data["meta"] = build_meta(data)
             self._json(200, data)
         elif path == "/health":
             self._json(200, {"status": "healthy", "service": "yield-dashboard"})

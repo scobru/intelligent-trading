@@ -290,6 +290,43 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(protocols.float_to_raw(12.345678, "USDC"), 12_345_678)
         self.assertAlmostEqual(protocols.raw_to_float(10 ** 18, "WETH"), 1.0)
 
+    def test_dashboard_scales_paper_data_and_hides_paper_wallet(self):
+        import tempfile
+        import shutil
+        import json
+        from unittest.mock import patch
+        import dashboard
+
+        temp_dir = tempfile.mkdtemp()
+        ledger = os.path.join(temp_dir, "paper_treasury.json")
+        try:
+            with open(ledger, "w", encoding="utf-8") as fh:
+                json.dump({"virtual_allocations": {"yield": 3500.0}}, fh)
+            data = {
+                "snapshot_at": "2026-11-29 10:00:00",
+                "status": {
+                    "mode": "paper",
+                    "eth_balance": 0.05,
+                    "total_value_usd": 10100.0,
+                    "idle_usd": 100.0,
+                    "invested_usd": 10000.0,
+                    "pnl_since_start_usd": 100.0,
+                    "paper": {"initial_usdc": 10000.0, "yield_earned_usd": 100.0, "gas_spent_usd": 0.2, "invested_usd": 10000.0, "operations": 1},
+                    "positions": [{"pool_id": "aave", "value_usd": 10000.0, "deposited_usd": 9900.0, "pnl_usd": 100.0}],
+                },
+                "equity": [{"created_at": "2026-11-29 10:00:00", "total_value_usd": 10100.0, "invested_usd": 10000.0}],
+            }
+            with patch.dict(os.environ, {"COORDINATOR_PAPER_LEDGER": ledger}):
+                scaled = dashboard._scale_yield_data(data)
+            meta = dashboard.build_meta(scaled)
+            self.assertEqual(scaled["status"]["total_value_usd"], 3535.0)
+            self.assertEqual(scaled["status"]["paper"]["initial_usdc"], 3500.0)
+            self.assertEqual(scaled["status"]["pnl_since_start_usd"], 35.0)
+            self.assertEqual(scaled["equity"][0]["total_value_usd"], 3535.0)
+            self.assertIsNone(meta["wallet"])
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

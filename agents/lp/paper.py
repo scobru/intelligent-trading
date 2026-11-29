@@ -48,6 +48,7 @@ class PaperLpBook:
                 },
                 "position": None,
                 "history": [],
+                "operations": 0,
                 "gas_spent_usd": 0.0,
                 "total_fees_earned_usd": 0.0,
                 "created_at": time.time(),
@@ -195,6 +196,7 @@ class PaperLpBook:
         }
 
         self.state["position"] = pos
+        self.state["operations"] = int(self.state.get("operations", 0)) + 1
         self.state["last_fee_update_time"] = time.time()
         self.save()
 
@@ -281,6 +283,7 @@ class PaperLpBook:
 
         gas = config.PAPER_GAS_USD
         self.state["gas_spent_usd"] = float(self.state.get("gas_spent_usd", 0.0)) + gas
+        self.state["operations"] = int(self.state.get("operations", 0)) + 1
         self.save()
 
         return {
@@ -290,13 +293,12 @@ class PaperLpBook:
         }
 
     def summary(self, current_price: float) -> Dict[str, Any]:
-        """Sintesi dello stato del Paper book con calcolo dell'equity complessiva."""
+        """Sintesi dello stato del Paper book con calcolo dell'equity complessiva (escluso gas ETH)."""
         self.update_accrued_fees(current_price)
         weth_bal = float(self.balances.get("WETH", 0.0))
         usdc_bal = float(self.balances.get("USDC", 0.0))
-        eth_bal = float(self.balances.get("ETH", 0.0))
 
-        wallet_usd = usdc_bal + (weth_bal * current_price) + (eth_bal * current_price)
+        wallet_usd = usdc_bal + (weth_bal * current_price)
 
         pos_val = 0.0
         fees_uncoll = 0.0
@@ -318,17 +320,23 @@ class PaperLpBook:
             fees_uncoll = float(pos.get("uncollected_fees_usd", 0.0))
 
         total_equity = wallet_usd + pos_val + fees_uncoll
-        init_equity = float(self.state.get("initial_usdc", 1000.0)) + (float(self.state.get("initial_eth", 0.5)) * current_price)
+        init_equity = float(self.state.get("initial_usdc", self.start_usdc))
         total_pnl_usd = total_equity - init_equity
         total_pnl_pct = (total_pnl_usd / init_equity * 100.0) if init_equity > 0 else 0.0
+        ops_count = int(self.state.get("operations", len(self.state.get("history", [])) + (1 if pos else 0)))
 
         return {
+            "initial_usdc": round(init_equity, 2),
+            "initial_equity_usd": round(init_equity, 2),
             "total_equity_usd": round(total_equity, 2),
             "wallet_value_usd": round(wallet_usd, 2),
             "position_value_usd": round(pos_val, 2),
             "balances": dict(self.balances),
             "total_fees_earned_usd": round(float(self.state.get("total_fees_earned_usd", 0.0)), 2),
             "gas_spent_usd": round(float(self.state.get("gas_spent_usd", 0.0)), 4),
+            "pnl_usd": round(total_pnl_usd, 2),
             "total_pnl_usd": round(total_pnl_usd, 2),
             "total_pnl_pct": round(total_pnl_pct, 2),
+            "operations": ops_count,
+            "created_at": self.state.get("created_at"),
         }

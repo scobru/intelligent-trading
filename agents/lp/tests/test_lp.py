@@ -521,6 +521,43 @@ class TestResilienceAndFailover(unittest.TestCase):
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
 
+    def test_paper_summary_excludes_gas_eth_and_dashboard_scales_allocation(self):
+        import tempfile
+        import shutil
+        import json
+        import dashboard
+
+        temp_dir = tempfile.mkdtemp()
+        ledger = os.path.join(temp_dir, "paper_treasury.json")
+        try:
+            p = PaperLpBook(path=os.path.join(temp_dir, "paper_lp.json"), start_usdc=10000.0, start_eth=0.5)
+            s = p.summary(current_price=2000.0)
+            self.assertEqual(s["initial_usdc"], 10000.0)
+            self.assertEqual(s["initial_equity_usd"], 10000.0)
+            self.assertEqual(s["total_equity_usd"], 10000.0)
+            self.assertEqual(s["pnl_usd"], 0.0)
+
+            with open(ledger, "w", encoding="utf-8") as fh:
+                json.dump({"virtual_allocations": {"lp": 1500.0}}, fh)
+
+            st = {
+                "mode": "paper",
+                "current_price": 2000.0,
+                "total_equity_usd": 11000.0,  # legacy: 10000 + 0.5 ETH * 2000
+                "total_value_usd": 11000.0,
+                "balances": {"USDC": 10000.0, "WETH": 0.0, "ETH": 0.5},
+                "position": {"has_position": False},
+                "paper": {"initial_usdc": 10000.0, "total_equity_usd": 11000.0, "operations": 1},
+            }
+            with patch.dict(os.environ, {"COORDINATOR_PAPER_LEDGER": ledger}):
+                scaled_st, scaled_eq = dashboard._scale_lp_payload(st, [{"total_equity_usd": 10000.0, "position_value_usd": 0.0}])
+            self.assertEqual(scaled_st["total_equity_usd"], 1500.0)
+            self.assertEqual(scaled_st["paper"]["initial_usdc"], 1500.0)
+            self.assertEqual(scaled_st["paper"]["pnl_usd"], 0.0)
+            self.assertEqual(scaled_eq[0]["total_equity_usd"], 1500.0)
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

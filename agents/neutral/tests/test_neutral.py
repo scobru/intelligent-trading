@@ -262,6 +262,41 @@ class GateMarginTest(unittest.TestCase):
         self.assertEqual(res.get("status"), "success")
         self.assertIn("wallet_usdc", res)
 
+    def test_dashboard_scales_paper_data_to_coordinator_allocation(self):
+        import tempfile
+        import shutil
+        import json
+        from unittest.mock import patch
+        import dashboard
+
+        temp_dir = tempfile.mkdtemp()
+        ledger = os.path.join(temp_dir, "paper_treasury.json")
+        try:
+            with open(ledger, "w", encoding="utf-8") as fh:
+                json.dump({"virtual_allocations": {"neutral": 1500.0}}, fh)
+            data = {
+                "snapshot_at": "2026-11-29 10:00:00",
+                "status": {
+                    "mode": "paper",
+                    "total_value_usd": 10200.0,
+                    "idle_usd": 5200.0,
+                    "invested_usd": 5000.0,
+                    "pnl_since_start_usd": 200.0,
+                    "hedged_notional_usd": 3000.0,
+                    "paper": {"initial_usdc": 10000.0, "funding_earned_usd": 250.0, "costs_usd": 50.0, "operations": 2},
+                    "positions": [{"asset": "ETH", "spot_qty": 1.0, "perp_size": 1.0, "value_usd": 5000.0, "pnl_usd": 200.0}],
+                },
+                "equity": [{"created_at": "2026-11-29 10:00:00", "total_value_usd": 10200.0, "hedged_notional_usd": 3000.0}],
+            }
+            with patch.dict(os.environ, {"COORDINATOR_PAPER_LEDGER": ledger}):
+                scaled = dashboard._scale_neutral_data(data)
+            self.assertEqual(scaled["status"]["total_value_usd"], 1530.0)
+            self.assertEqual(scaled["status"]["paper"]["initial_usdc"], 1500.0)
+            self.assertEqual(scaled["status"]["pnl_since_start_usd"], 30.0)
+            self.assertEqual(scaled["equity"][0]["total_value_usd"], 1530.0)
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

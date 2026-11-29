@@ -62,7 +62,7 @@ HTML = r"""<!DOCTYPE html>
 <link rel="stylesheet" href="/static/dashboard.css?v=6">
 <style>:root { --primary: #06b6d4; --accent: #0ea5e9; }</style>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-<script src="/static/dashboard.js?v=3"></script>
+<script src="/static/dashboard.js?v=7"></script>
 </head>
 <body>
 <header class="header">
@@ -200,7 +200,14 @@ function renderFunding(rows) {
 
 function renderChart() {
   if (chartTab === 'equity') {
-    const pts = data?.equity || [];
+    let pts = (data?.equity || []).slice();
+    if (pts.length === 1) {
+      const p = pts[0];
+      const t = String(p.created_at || '');
+      const d = new Date(t.includes('T') || t.includes(' ') ? t.replace(' ', 'T') + (t.endsWith('Z') ? '' : 'Z') : Date.now());
+      const prev = isNaN(d.getTime()) ? t : new Date(d.getTime() - 60000).toISOString().slice(0, 19).replace('T', ' ');
+      pts = [{ created_at: prev, total_value_usd: p.total_value_usd, hedged_notional_usd: p.hedged_notional_usd }, p];
+    }
     chart = ITA.lineChart(chart, $('chart'), pts.map(p => time(p.created_at)), [
       { label: 'Valore totale', data: pts.map(p => p.total_value_usd) },
       { label: 'Capitale coperto', data: pts.map(p => p.hedged_notional_usd) },
@@ -298,6 +305,74 @@ setInterval(load, 30000);
 """
 
 
+def _get_coordinator_allocation(agent_id: str):
+    """Legge l'allocazione virtuale corrente dal ledger del Master Coordinator (se presente)."""
+    candidates = [
+        os.getenv("COORDINATOR_PAPER_LEDGER", "").strip(),
+        "/data/coordinator/paper_treasury.json",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "coordinator", "data", "paper_treasury.json"),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "coordinator", "paper_treasury.json"),
+    ]
+    for path in candidates:
+        if not path or not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                allocs = (json.load(fh) or {}).get("virtual_allocations") or {}
+            if agent_id in allocs and allocs[agent_id] is not None:
+                return float(allocs[agent_id])
+        except Exception:
+            continue
+    return None
+
+
+def _scale_neutral_data(data: dict) -> dict:
+    """Allinea i dati paper Neutral al budget assegnato dal Master Coordinator."""
+    status = data.get("status")
+    if not isinstance(status, dict) or status.get("mode") != "paper":
+        return data
+    p = dict(status.get("paper") or {})
+    raw_init = float(p.get("initial_usdc") or config.PAPER_START_USDC)
+    alloc_usd = _get_coordinator_allocation("neutral")
+    if alloc_usd is None or alloc_usd <= 0 or raw_init <= 0 or abs(alloc_usd - raw_init) <= 0.01:
+        return data
+
+    scale = alloc_usd / raw_init
+    data = dict(data)
+    status = dict(status)
+    for k in ("total_value_usd", "idle_usd", "invested_usd", "usdc_balance", "gate_usdc",
+              "hedged_notional_usd", "est_daily_funding_usd", "pnl_since_start_usd"):
+        if status.get(k) is not None:
+            status[k] = round(float(status[k]) * scale, 2)
+    if p:
+        p["initial_usdc"] = round(alloc_usd, 2)
+        if p.get("funding_earned_usd") is not None:
+            p["funding_earned_usd"] = round(float(p["funding_earned_usd"]) * scale, 4)
+        if p.get("costs_usd") is not None:
+            p["costs_usd"] = round(float(p["costs_usd"]) * scale, 4)
+        status["paper"] = p
+    positions = []
+    for pos in status.get("positions") or []:
+        np = dict(pos)
+        for k in ("spot_qty", "spot_value_usd", "perp_size", "perp_pnl_usd", "margin_usd",
+                  "perp_equity_usd", "notional_usd", "capital_usd", "value_usd", "pnl_usd", "funding_usd"):
+            if np.get(k) is not None:
+                np[k] = round(float(np[k]) * scale, 6 if k in ("spot_qty", "perp_size") else 2)
+        positions.append(np)
+    status["positions"] = positions
+    data["status"] = status
+
+    equity = []
+    for pt in data.get("equity") or []:
+        npt = dict(pt)
+        for k in ("total_value_usd", "hedged_notional_usd"):
+            if npt.get(k) is not None:
+                npt[k] = round(float(npt[k]) * scale, 2)
+        equity.append(npt)
+    data["equity"] = equity
+    return data
+
+
 def build_meta(data):
     """Blocco "meta" nello schema comune alle dashboard dei quattro agenti."""
     status = data.get("status") or {}
@@ -307,8 +382,10 @@ def build_meta(data):
     paper = None
     if mode == "paper":
         p = status.get("paper") or {}
+        init_usd = p.get("initial_usdc")
         paper = {
-            "initial_usd": p.get("initial_usdc"),
+            "initial_usd": init_usd,
+            "initial_usdc": init_usd,
             "value_usd": status.get("total_value_usd"),
             "pnl_usd": status.get("pnl_since_start_usd"),
             "operations": p.get("operations"),
@@ -338,7 +415,8 @@ def build_meta(data):
                       ["USDC sul Gate", f"${float(status.get('gate_usdc') or 0):,.2f}"]],
         }
     return {"mode": mode, "updated_at": data.get("snapshot_at"),
-            "run_enabled": bool(RUN_TOKEN), "paper": paper, "wallet": wallet}
+            "run_enabled": bool(RUN_TOKEN), "paper": paper, "wallet": wallet,
+            "is_paused": bool(data.get("is_paused")), "pause_info": data.get("pause_info") or {}}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -368,10 +446,11 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self._json(500, {"error": str(exc)})
                 return
+            data = _scale_neutral_data(data)
             data["run_enabled"] = bool(RUN_TOKEN)
-            data["meta"] = build_meta(data)
             data["is_paused"] = db_utils.is_bot_paused()
             data["pause_info"] = db_utils.get_pause_info()
+            data["meta"] = build_meta(data)
             self._json(200, data)
         elif path == "/health":
             self._json(200, {"status": "healthy", "service": "neutral-dashboard"})
