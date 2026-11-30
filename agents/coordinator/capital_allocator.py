@@ -137,6 +137,12 @@ class CapitalAllocator:
     ) -> Dict[str, Any]:
         """Calcola l'allocazione target, gli scostamenti correnti e le azioni di ribilanciamento."""
         raw_weights = dynamic_weights or self.target_matrices.get(regime, self.target_matrices["BALANCED"])
+        if regime == "BEAR_PANIC":
+            # degen/lp are never funded in panic (rule below): a target > 0 would be a drift that never closes
+            raw_weights = {k: (0.0 if k in ("degen", "lp") else v) for k, v in raw_weights.items()}
+            tot = sum(raw_weights.values())
+            if tot > 0:
+                raw_weights = {k: v / tot for k, v in raw_weights.items()}
 
         # Net Worth allocabile: solo USDC/equity operativa dei bot + cassa USDC del master.
         # Il gas ETH e' escluso: i transfer muovono solo USDC, includerlo gonfia il drift

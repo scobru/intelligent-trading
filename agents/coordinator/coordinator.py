@@ -89,6 +89,24 @@ class Coordinator:
             pass
         return 0.0
 
+    ZERO_ALLOCATION_PAUSE_REASON = "Coordinator: allocazione paper $0"
+
+    def _sync_zero_allocation_pauses(self, agents_status: Dict[str, Dict[str, Any]]) -> None:
+        """Paper: an agent with $0 in the ledger would keep simulating trades on its own book.
+        Pause it; resume it once it is funded again (only pauses set here, not manual ones)."""
+        for aid, st in agents_status.items():
+            if not st.get("online") or "paper_allocation_usd" not in st:
+                continue
+            alloc = float(st.get("paper_allocation_usd") or 0.0)
+            paused = bool(st.get("is_paused"))
+            reason = str((st.get("pause_info") or {}).get("reason", ""))
+            if alloc < 1.0 and not paused:
+                logger.info("   -> %s ha allocazione $0: messo in pausa.", aid.upper())
+                self.agent_client.pause_agent(aid, reason=self.ZERO_ALLOCATION_PAUSE_REASON)
+            elif alloc >= 1.0 and paused and reason == self.ZERO_ALLOCATION_PAUSE_REASON:
+                logger.info("   -> %s di nuovo finanziato ($%.2f): ripreso.", aid.upper(), alloc)
+                self.agent_client.resume_agent(aid)
+
     def run_cycle(self) -> Dict[str, Any]:
         """Esegue un ciclo completo di coordinamento e telemetria."""
         cycle_start = time.time()
@@ -242,6 +260,9 @@ class Coordinator:
                 treasury_eth=treasury_bals.get("eth", 0.0),
                 eth_price=eth_price
             )
+
+        if config.PAPER_TRADING:
+            self._sync_zero_allocation_pauses(agents_status)
 
         # 8. Salvataggio snapshot SQLite
         logger.info("8/8 Archiviazione snapshot di portafoglio...")

@@ -164,9 +164,9 @@ REGIME_TARGET_WEIGHTS = {
     },
     # Mercato ribassista / Paura / Panic
     "BEAR_PANIC": {
-        "dca": 0.50,       # 50% acquisto del dip a sconto moltiplicato
-        "degen": 0.25,     # 25% rimbalzi veloci
-        "neutral": 0.15,   # Arbitraggio funding (se finanziabile)
+        "dca": 0.65,       # 65% acquisto del dip a sconto moltiplicato
+        "degen": 0.00,     # 0%: in panic l'allocator non finanzia degen (vedi capital_allocator)
+        "neutral": 0.25,   # Arbitraggio funding (se finanziabile)
         "perp": 0.10,      # Solo coperture / short
         "lp": 0.00,        # Zero LP per evitare impermanent loss
         "yield": 0.00
