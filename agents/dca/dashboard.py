@@ -73,7 +73,7 @@ def _scale_dca_status(status: Dict[str, Any]) -> Dict[str, Any]:
             paper["pnl_pct"] = round(paper["pnl_usd"] / raw_init * 100.0, 2)
 
     alloc_usd = _get_coordinator_allocation("dca")
-    if alloc_usd is not None and alloc_usd > 0 and raw_init > 0 and abs(alloc_usd - raw_init) > 0.01:
+    if alloc_usd is not None and alloc_usd >= 0 and raw_init > 0 and abs(alloc_usd - raw_init) > 0.01:
         scale = alloc_usd / raw_init
         scaled_total = round(op_total * scale, 2)
         status["total_value_usd"] = scaled_total
@@ -86,7 +86,7 @@ def _scale_dca_status(status: Dict[str, Any]) -> Dict[str, Any]:
             paper["initial_usdc"] = round(alloc_usd, 2)
             paper["current_value_usd"] = scaled_total
             paper["pnl_usd"] = round(scaled_total - alloc_usd, 2)
-            paper["pnl_pct"] = round(paper["pnl_usd"] / alloc_usd * 100.0, 2)
+            paper["pnl_pct"] = round(paper["pnl_usd"] / alloc_usd * 100.0, 2) if alloc_usd > 0 else 0.0
             if paper.get("gas_spent_usd") is not None:
                 paper["gas_spent_usd"] = round(float(paper["gas_spent_usd"]) * scale, 4)
         portfolio = dict(status.get("portfolio") or {})
@@ -639,7 +639,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     alloc_usd = _get_coordinator_allocation("dca")
                     latest = db_utils.fetch_latest_status() or {}
                     raw_init = float((latest.get("paper") or {}).get("initial_usdc") or config.PAPER_START_USDC)
-                    if alloc_usd is not None and alloc_usd > 0 and raw_init > 0 and abs(alloc_usd - raw_init) > 0.01:
+                    if alloc_usd is not None and alloc_usd >= 0 and raw_init > 0 and abs(alloc_usd - raw_init) > 0.01:
                         scale = alloc_usd / raw_init
                         for s in snaps:
                             if s.get("total_value_usd") is not None:

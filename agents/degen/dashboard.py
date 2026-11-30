@@ -693,7 +693,7 @@ def get_db_data():
             p = data["meta"]["paper"]
             alloc_usd = _get_coordinator_allocation("degen")
             raw_init = float(p.get("initial_usd") or 0.0)
-            if alloc_usd is not None and alloc_usd > 0 and raw_init > 0 and abs(alloc_usd - raw_init) > 0.01:
+            if alloc_usd is not None and alloc_usd >= 0 and raw_init > 0 and abs(alloc_usd - raw_init) > 0.01:
                 scale = alloc_usd / raw_init
                 data["balance"] = round(float(data["balance"]) * scale, 2)
                 data["total_value"] = round(float(data["total_value"]) * scale, 2)
