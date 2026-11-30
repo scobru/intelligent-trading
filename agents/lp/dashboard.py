@@ -531,12 +531,19 @@ async function switchPool(t0, t1, fee) {
   if (!confirm(`Vuoi impostare ${t0}/${t1} (${(fee/10000).toFixed(2)}%) come pool attiva dell'agente LP?`)) {
     return;
   }
+  // Same token flow as "Esegui ciclo ora" (static/dashboard.js): saved token, else ask once.
+  let token = '';
+  try { token = localStorage.getItem('runToken') || ''; } catch (e) {}
+  if (!token) token = prompt('Token di autorizzazione (DASHBOARD_RUN_TOKEN):') || '';
+  if (!token) return;
   try {
     const res = await fetch('/api/switch-pool', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Run-Token': token },
       body: JSON.stringify({ token0: t0, token1: t1, fee: fee })
     });
+    if (res.ok) { try { localStorage.setItem('runToken', token); } catch (e) {} }
+    else if (res.status === 403) { try { localStorage.removeItem('runToken'); } catch (e) {} }
     const result = await res.json();
     if (res.ok && result.status === 'success') {
       alert(`✅ Pool attiva impostata su ${result.pair}!\nPrezzo corrente: $${result.current_price}\nL'agente inizierà a gestire questa posizione.`);
