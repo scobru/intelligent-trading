@@ -266,26 +266,14 @@ def get_agents_historical_pnl() -> Dict[str, Dict[str, Any]]:
             if last_row["id"] <= first_row["id"]:
                 net_flows = 0.0
             else:
+                # Each snapshot already reflects the transfers made before it: count only later ones.
                 cur.execute(
-                    "SELECT 1 FROM agent_snapshots WHERE agent_id = ? AND id < ? LIMIT 1;",
-                    (aid, first_row["id"]))
-                has_prior_snap = cur.fetchone() is not None
-                if has_prior_snap:
-                    cur.execute(
-                        "SELECT COALESCE(SUM(CASE WHEN to_agent = ? THEN amount ELSE 0 END), 0) "
-                        "     - COALESCE(SUM(CASE WHEN from_agent = ? THEN amount ELSE 0 END), 0) AS net "
-                        "FROM rebalance_operations "
-                        "WHERE asset = 'USDC' AND status IN ('SUCCESS', 'SIMULATED') "
-                        "  AND created_at > ? AND created_at <= ?;",
-                        (aid, aid, first_row["created_at"], last_row["created_at"]))
-                else:
-                    cur.execute(
-                        "SELECT COALESCE(SUM(CASE WHEN to_agent = ? THEN amount ELSE 0 END), 0) "
-                        "     - COALESCE(SUM(CASE WHEN from_agent = ? THEN amount ELSE 0 END), 0) AS net "
-                        "FROM rebalance_operations "
-                        "WHERE asset = 'USDC' AND status IN ('SUCCESS', 'SIMULATED') "
-                        "  AND created_at <= ?;",
-                        (aid, aid, last_row["created_at"]))
+                    "SELECT COALESCE(SUM(CASE WHEN to_agent = ? THEN amount ELSE 0 END), 0) "
+                    "     - COALESCE(SUM(CASE WHEN from_agent = ? THEN amount ELSE 0 END), 0) AS net "
+                    "FROM rebalance_operations "
+                    "WHERE asset = 'USDC' AND status IN ('SUCCESS', 'SIMULATED') "
+                    "  AND created_at > ? AND created_at <= ?;",
+                    (aid, aid, first_row["created_at"], last_row["created_at"]))
                 net_flows = float(cur.fetchone()["net"] or 0.0)
 
             diff_usd = current_eq - initial_eq - net_flows
@@ -310,9 +298,9 @@ def get_agents_adjusted_performance(window_hours: float = 24.0) -> Dict[str, Dic
     """
     Rendimento per agente al netto dei trasferimenti di capitale (rebalance/sweep USDC eseguiti on-chain).
 
-    PnL = equity finale - equity iniziale - flussi netti (entrate - uscite). Le equity degli snapshot sono
-    lette a inizio ciclo, quindi riflettono solo i trasferimenti dei cicli precedenti: i flussi vengono
-    contati fino al timestamp dello snapshot precedente a quello di riferimento/finale.
+    PnL = equity finale - equity iniziale - flussi netti (entrate - uscite). Ogni snapshot riflette i
+    trasferimenti avvenuti prima del suo timestamp (il coordinator rilegge gli agenti dopo averli eseguiti),
+    quindi contano i flussi tra lo snapshot di riferimento e quello finale.
     Ritorna, per ogni agente, il rendimento totale (dal primo snapshot) e quello sulla finestra `window_hours`.
     """
     conn = get_connection()
@@ -335,7 +323,7 @@ def get_agents_adjusted_performance(window_hours: float = 24.0) -> Dict[str, Dic
             if last_idx <= ref_idx:
                 return {"pnl_usd": 0.0, "pnl_pct": 0.0}
             ref_eq = rows[ref_idx][1]
-            lo = rows[ref_idx - 1][0] if ref_idx > 0 else ""
+            lo = rows[ref_idx][0]
             hi = rows[last_idx][0]
             inflow = outflow = 0.0
             for o in ops:
