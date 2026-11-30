@@ -251,7 +251,9 @@ class Coordinator:
 
         if executed_actions:
             # Re-read after this cycle's transfers: otherwise the snapshot keeps the pre-transfer
-            # allocations while the agent dashboards already show the new ones.
+            # allocations while the agent dashboards already show the new ones. The timestamp moves
+            # too, so the PnL sees these transfers as already reflected in the snapshot equity.
+            cycle_ts = datetime.now(timezone.utc).isoformat()
             agents_status = self.agent_client.get_all_statuses()
             treasury_bals = self.treasury.get_treasury_balances(eth_price=eth_price)
             risk_data = self.risk_engine.evaluate_portfolio_risk(
