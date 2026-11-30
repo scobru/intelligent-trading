@@ -213,3 +213,12 @@ def test_treasury_cash_not_double_spent_across_underweight_agents():
         a["amount_usd"] for a in plan["actions"] if a["from_agent"] == "master_treasury"
     )
     assert from_master <= 500.0
+
+
+def test_bear_panic_never_targets_degen_or_lp_even_with_ai_weights():
+    from capital_allocator import CapitalAllocator
+    agents = {a: {"equity_usd": 1000.0, "positions_count": 1} for a in ("dca", "degen", "neutral", "perp", "lp")}
+    plan = CapitalAllocator().compute_allocation_plan(
+        "BEAR_PANIC", agents, dynamic_weights={"dca": 0.4, "degen": 0.3, "neutral": 0.2, "perp": 0.1, "lp": 0.0})
+    assert plan["allocations"]["degen"]["target_pct"] == 0.0
+    assert abs(sum(a["target_pct"] for a in plan["allocations"].values()) - 1.0) < 0.01
