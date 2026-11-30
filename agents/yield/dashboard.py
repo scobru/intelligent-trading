@@ -284,7 +284,7 @@ def _scale_yield_data(data: dict) -> dict:
     p = dict(status.get("paper") or {})
     raw_init = float(p.get("initial_usdc") or config.PAPER_START_USDC)
     alloc_usd = _get_coordinator_allocation("yield")
-    if alloc_usd is None or alloc_usd <= 0 or raw_init <= 0 or abs(alloc_usd - raw_init) <= 0.01:
+    if alloc_usd is None or alloc_usd < 0 or raw_init <= 0 or abs(alloc_usd - raw_init) <= 0.01:
         return data
 
     scale = alloc_usd / raw_init

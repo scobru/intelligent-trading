@@ -715,7 +715,7 @@ def _scale_lp_payload(st: Dict[str, Any], equity: Optional[list] = None) -> tupl
             p["total_pnl_usd"] = p["pnl_usd"]
 
     alloc_usd = _get_coordinator_allocation("lp")
-    if alloc_usd is not None and alloc_usd > 0 and raw_init > 0 and abs(alloc_usd - raw_init) > 0.01:
+    if alloc_usd is not None and alloc_usd >= 0 and raw_init > 0 and abs(alloc_usd - raw_init) > 0.01:
         scale = alloc_usd / raw_init
         st["total_equity_usd"] = round(float(st.get("total_equity_usd") or 0.0) * scale, 2)
         st["total_value_usd"] = st["total_equity_usd"]

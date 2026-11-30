@@ -231,6 +231,18 @@ class Coordinator:
             else:
                 logger.info("   -> AUTO_REBALANCE disattivato (modalita' solo monitoraggio).")
 
+        if executed_actions:
+            # Re-read after this cycle's transfers: otherwise the snapshot keeps the pre-transfer
+            # allocations while the agent dashboards already show the new ones.
+            agents_status = self.agent_client.get_all_statuses()
+            treasury_bals = self.treasury.get_treasury_balances(eth_price=eth_price)
+            risk_data = self.risk_engine.evaluate_portfolio_risk(
+                agents_status=agents_status,
+                treasury_cash_usd=treasury_bals.get("usdc", 0.0),
+                treasury_eth=treasury_bals.get("eth", 0.0),
+                eth_price=eth_price
+            )
+
         # 8. Salvataggio snapshot SQLite
         logger.info("8/8 Archiviazione snapshot di portafoglio...")
         consolidated_snapshot = {
