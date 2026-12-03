@@ -15,6 +15,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 import config
+import market_data
 from base_client import BaseClient
 from uniswap import UniswapV3
 
@@ -22,6 +23,8 @@ logger = logging.getLogger(__name__)
 
 # Stesso criterio del database: su volume persistente quando c'e'
 POSITIONS_PATH = config.POSITIONS_PATH
+# On-chain quote vs screener price: beyond this ratio the quote comes from a skewed pool.
+PRICE_MAX_DEVIATION = 3.0
 
 
 class PositionStore:
@@ -117,10 +120,24 @@ class Portfolio:
         self.store = store or PositionStore()
 
     def _price_usd(self, address: str, fallback: Optional[float] = None) -> Optional[float]:
-        """Prezzo on-chain via Uniswap; se la rotta manca usa il fallback passato."""
+        """Prezzo on-chain via Uniswap; se la rotta manca usa il fallback passato.
+
+        Con un prezzo di riferimento (screener) la quota usa ~$10 di token invece di 1 token
+        intero, e se diverge piu' di PRICE_MAX_DEVIATION volte vince il riferimento: la rotta
+        "migliore" puo' passare da un pool sottile/sbilanciato e gonfiare il valore del book.
+        """
+        if not fallback:
+            entry = market_data.lookup(address) or {}
+            if entry.get("liquidity_usd"):  # only screener entries; holdings carry our own price
+                fallback = entry.get("price_usd") or None
         try:
-            price = self.uniswap.price_in_quote(address, config.USDC)
+            probe = 10.0 / fallback if fallback else 1.0
+            price = self.uniswap.price_in_quote(address, config.USDC, probe_units=probe)
             if price:
+                if fallback and not (1 / PRICE_MAX_DEVIATION <= price / fallback <= PRICE_MAX_DEVIATION):
+                    logger.warning("Prezzo on-chain di %s ($%.8g) lontano dal riferimento ($%.8g): uso il riferimento",
+                                   address, price, fallback)
+                    return fallback
                 return price
         except Exception as exc:
             logger.debug("Prezzo on-chain non disponibile per %s: %s", address, exc)
