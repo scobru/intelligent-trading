@@ -81,3 +81,8 @@ def test_subagents_get_own_paper_budget_and_ledger():
     assert perp["PAPER_START_USDC"] == "1234"
     assert coord["PAPER_START_USDC"] == "10000"
     assert dca["COORDINATOR_PAPER_LEDGER"].replace("\\", "/").endswith("agents/coordinator/data/paper_treasury.json")
+
+
+def test_subagents_get_legacy_global_start():
+    env = run.build_env("degen", {"PAPER_START_USDC": "10000"}, ["degen"])
+    assert env["PAPER_LEGACY_START_USDC"] == "10000" and env["PAPER_START_USDC"] == "300"

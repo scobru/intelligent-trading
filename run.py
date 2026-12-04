@@ -48,6 +48,9 @@ def build_env(agent, base, active):
         env["COORDINATOR_PAPER_LEDGER"] = str(AGENTS_DIR / "coordinator" / "data" / "paper_treasury.json")
         # Each sub-agent starts with its own initial paper allocation instead of inheriting global PAPER_START_USDC.
         env["PAPER_START_USDC"] = str(INITIAL_PAPER_ALLOCS.get(agent, 1000))
+        # Paper books created before per-agent budgets started from the global value.
+        if base.get("PAPER_START_USDC"):
+            env["PAPER_LEGACY_START_USDC"] = base["PAPER_START_USDC"]
     env["PORT"] = env["DASHBOARD_PORT"] = str(PORTS[agent])
     if agent in SYNFUTURES_PORTS:
         env["SYNFUTURES_PORT"] = str(SYNFUTURES_PORTS[agent])

@@ -180,7 +180,10 @@ def get_pool_address(token_address: str) -> Optional[str]:
                     token["price_change_1h"] = float(changes.get("h1") or 0.0)
                     token["price_change_24h"] = float(changes.get("h24") or 0.0)
                 if not token.get("price_usd"):
-                    token["price_usd"] = float(attr.get("base_token_price_usd") or 0.0)
+                    # The token can be the pool's quote side (e.g. WETH in X/WETH): use its own price.
+                    base_id = (((best.get("relationships") or {}).get("base_token") or {}).get("data") or {}).get("id", "")
+                    side = "base" if base_id.lower().endswith(key) else "quote"
+                    token["price_usd"] = float(attr.get(f"{side}_token_price_usd") or 0.0)
             except Exception:
                 pass
     return address
@@ -198,7 +201,7 @@ def _dex_ohlcv(token_address: str, interval: str, limit: int) -> pd.DataFrame:
     canonical = CANONICAL_LIMITS.get(interval, 500)
     data = _get_json(
         f"{config.GECKOTERMINAL_BASE_URL}/networks/base/pools/{pool}/ohlcv/{timeframe}",
-        params={"aggregate": aggregate, "limit": canonical, "currency": "usd"},
+        params={"aggregate": aggregate, "limit": canonical, "currency": "usd", "token": token_address},
         cache_ttl=config.OHLCV_CACHE_SECONDS,
     )
     ohlcv_list = (((data or {}).get("data") or {}).get("attributes") or {}).get("ohlcv_list")
