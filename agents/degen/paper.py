@@ -43,6 +43,13 @@ class PaperWallet:
         except (OSError, ValueError):
             self.state = {}
 
+        if self.state and "initial_usdc" not in self.state:
+            # Book saved before initial_usdc was stored: it started from the then-global budget,
+            # not today's per-agent PAPER_START_USDC (reading it as such turned -6% into +3000%).
+            self.state["initial_usdc"] = float(os.getenv("PAPER_LEGACY_START_USDC") or self.start_usdc)
+            self.save()
+            logger.warning("Book paper senza initial_usdc: impostato a $%.2f", self.state["initial_usdc"])
+
         if not self.state:
             self.state = {
                 "usdc": float(self.start_usdc),
