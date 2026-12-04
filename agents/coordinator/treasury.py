@@ -298,17 +298,30 @@ class Treasury:
         if config.PAPER_TRADING:
             pst = self.get_paper_state()
             allocs = pst.get("virtual_allocations", {})
+            # An agent's allocation is in units of its book: equity = units x book return.
+            # Dollars in/out convert at the current return, else new capital would be
+            # multiplied by past gains (the agent's last known return when it reports none).
+            returns = pst.setdefault("paper_returns", {})
+            for aid, st in agents_status.items():
+                if isinstance(st, dict) and (st.get("paper_return") or 0) > 0:
+                    returns[aid] = float(st["paper_return"])
+
+            def ret(aid):
+                return max(float(returns.get(aid, 1.0)), 0.01)
+
             # Move only what the sender has: crediting the full amount created money.
             if from_id == "master_treasury":
                 amount = min(amount, float(pst.get("treasury_usdc", 0.0)))
                 pst["treasury_usdc"] = float(pst.get("treasury_usdc", 0.0)) - amount
             else:
-                amount = min(amount, float(allocs.get(from_id, 0.0)))
-                allocs[from_id] = float(allocs.get(from_id, 0.0)) - amount
+                units = float(allocs.get(from_id, 0.0))
+                amount = min(amount, units * ret(from_id))
+                left = units - amount / ret(from_id)
+                allocs[from_id] = left if left > 1e-6 else 0.0
             if to_id == "master_treasury":
                 pst["treasury_usdc"] = float(pst.get("treasury_usdc", 0.0)) + amount
             else:
-                allocs[to_id] = float(allocs.get(to_id, 0.0)) + amount
+                allocs[to_id] = float(allocs.get(to_id, 0.0)) + amount / ret(to_id)
             pst["virtual_allocations"] = allocs
             pst["total_rebalances_count"] = pst.get("total_rebalances_count", 0) + 1
             self.save_paper_state(pst)
