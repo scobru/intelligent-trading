@@ -266,3 +266,10 @@ def test_perp_dashboard_scales_paper_status_to_coordinator_allocation(tmp_path, 
     assert res["balance"] == 525.0
     assert res["positions"][0]["margin_usd"] == 175.0
     assert res["balance_history"][0]["total"] == 699.48
+
+
+def test_state_files_default_to_persistent_data_dir(tmp_path, monkeypatch):
+    import config
+    monkeypatch.setattr(config.os.path, "abspath", lambda p: str(tmp_path / "config.py"))
+    (tmp_path / "data").mkdir()
+    assert config.persistent_path("trading_agent.db") == str(tmp_path / "data" / "trading_agent.db")

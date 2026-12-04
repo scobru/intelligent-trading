@@ -52,9 +52,9 @@ PAPER_MAINTENANCE_MARGIN = _f("PAPER_MAINTENANCE_MARGIN", 0.05)
 MIN_NOTIONAL_USD = 70.0
 
 # Stesso volume persistente del database, cosi' il conto sopravvive ai deploy
-_DATA_DIR = os.path.dirname(os.path.abspath(
-    os.getenv("SQLITE_DB_PATH", os.path.join(os.path.dirname(os.path.abspath(__file__)), "trading_agent.db"))
-))
+from db_utils import SQLITE_DB_PATH  # noqa: E402
+
+_DATA_DIR = os.path.dirname(os.path.abspath(SQLITE_DB_PATH))
 PAPER_STATE_PATH = os.getenv("PAPER_STATE_PATH") or os.path.join(_DATA_DIR, "paper_account.json")
 
 
