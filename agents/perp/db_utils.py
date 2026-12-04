@@ -11,7 +11,9 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # Database path (default: trading_agent.db nella root del progetto)
-DEFAULT_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trading_agent.db")
+import config  # noqa: E402
+
+DEFAULT_DB_PATH = config.persistent_path("trading_agent.db")
 SQLITE_DB_PATH = os.getenv("SQLITE_DB_PATH", DEFAULT_DB_PATH)
 
 
