@@ -98,3 +98,21 @@ def test_degen_paper_equity_excludes_virtual_eth(monkeypatch):
     client._extract_metrics(res, raw, "degen")
     assert res["equity_usd"] == 1000.0
     assert res["balance_usd"] == 600.0
+
+
+def test_transfers_convert_dollars_at_the_agents_book_return(monkeypatch):
+    monkeypatch.setattr(config, "PAPER_TRADING", True)
+    _ledger(0.0, {"dca": 1000.0, "degen": 0.0})
+    t = Treasury()
+    # degen's book is 3x its start: before, $300 sent to it showed as $900
+    status = {"dca": {"wallet": "0x1", "paper_return": 1.0}, "degen": {"wallet": "0x2", "paper_return": 3.0}}
+    t.execute_rebalance_action({"action": "X", "from_agent": "dca", "to_agent": "degen", "amount_usd": 300.0}, status)
+    units = _read()["virtual_allocations"]["degen"]
+    res = {"id": "degen", "equity_usd": 30000.0, "balance_usd": 0.0}  # raw book: 3x of 10000
+    AgentClient._apply_paper_ledger(res, {"initial_usdc": 10000.0})
+    assert res["equity_usd"] == 300.0 and res["paper_return"] == 3.0
+    # sweeping it back takes all its units and returns exactly $300; return remembered at 0 alloc
+    t.execute_rebalance_action({"action": "X", "from_agent": "degen", "to_agent": "dca", "amount_usd": 5000.0},
+                               {"dca": {"wallet": "0x1"}, "degen": {"wallet": "0x2"}})
+    st = _read()
+    assert units == 100.0 and st["virtual_allocations"] == {"dca": 1000.0, "degen": 0.0}

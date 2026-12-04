@@ -104,7 +104,12 @@ docker compose up -d --build
   every redeploy wipes positions, paper books and history.
 - Paper mode: each strategy simulates on its own book, but the coordinator
   counts for it only the capital its ledger assigned to it, times the
-  strategy's paper return. Transfers between strategies move that ledger.
+  strategy's paper return. Transfers between strategies move that ledger, converted
+  at the receiving strategy's current return (new capital is not multiplied by past
+  gains).
+- Coordinator dashboard commands (run, pause/resume, release funds, emergency stop)
+  ask for `DASHBOARD_RUN_TOKEN` once and remember it in the browser; without that
+  variable they stay disabled.
 - The coordinator shows and allocates capital only across the strategies in
   `STRATEGIES`. Each card has an "Apri Dashboard" button that opens
   `http://<VPS IP>:<agent port>`: the IP is the coordinator domain resolved via

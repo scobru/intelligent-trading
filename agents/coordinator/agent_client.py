@@ -249,9 +249,13 @@ class AgentClient:
                 allocs = json.load(fh).get("virtual_allocations", {})
         except (OSError, ValueError):
             return
-        start = float(paper.get("initial_usdc") or paper.get("initial_usd") or config.PAPER_START_USDC)
+        reported_start = float(paper.get("initial_usdc") or paper.get("initial_usd") or 0.0)
+        start = reported_start or config.PAPER_START_USDC
         if start <= 0:
             return
+        if reported_start > 0:
+            # Agent's book return since its start: the treasury converts transfers with it.
+            res["paper_return"] = res["equity_usd"] / reported_start
         alloc_usd = float(allocs.get(res["id"], 0.0))
         scale = alloc_usd / start
         res["paper_allocation_usd"] = round(alloc_usd, 2)
