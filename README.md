@@ -59,7 +59,7 @@ is enforced in the executor's code and cannot be bypassed from the prompt.
   and gas with a top-up warning, equity curve, positions, last AI decision,
   operation history, errors. Only the accent color and the icon change.
 - **Protected commands.** Every endpoint that acts (`/api/run`, `pause`,
-  `resume`, `release_funds`, ...) goes through the same check
+  `resume`, `release_funds`, `reset_stats`, ...) goes through the same check
   (`dashboard_auth.py`, identical in every repository): they stay disabled
   until `DASHBOARD_RUN_TOKEN` is set.
 - **Telegram.** A report after every cycle, error alerts, and commands
@@ -107,9 +107,11 @@ docker compose up -d --build
   strategy's paper return. Transfers between strategies move that ledger, converted
   at the receiving strategy's current return (new capital is not multiplied by past
   gains).
-- Coordinator dashboard commands (run, pause/resume, release funds, emergency stop)
+- Coordinator dashboard commands (run, pause/resume, release funds, reset stats, emergency stop)
   ask for `DASHBOARD_RUN_TOKEN` once and remember it in the browser; without that
-  variable they stay disabled.
+  variable they stay disabled. Set `MASTER_PRIVATE_KEY` for the coordinator treasury
+  (`MASTER_WALLET_ADDRESS` is derived automatically if omitted) and `AUTO_REBALANCE=true`
+  when live to allow automatic USDC transfers.
 - The coordinator shows and allocates capital only across the strategies in
   `STRATEGIES`. Each card has an "Apri Dashboard" button that opens
   `http://<VPS IP>:<agent port>`: the IP is the coordinator domain resolved via
