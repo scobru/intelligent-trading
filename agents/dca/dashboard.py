@@ -225,6 +225,7 @@ HTML = r"""<!DOCTYPE html>
   <div class="header-actions">
     <span class="updated" id="updated"></span>
     <button class="btn" id="recal-btn" style="background: rgba(99, 102, 241, 0.15); border: 1px solid rgba(99, 102, 241, 0.4); color: #818cf8; margin-right: 6px;">🧠 Ricalibra Pesi AI</button>
+    <button class="btn" id="reset-stats" style="background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.4); color: var(--warning); margin-right: 6px;">🗑️ Reset Statistiche</button>
     <button class="btn" id="run">⚡ Esegui ciclo ora</button>
   </div>
 </header>
@@ -563,6 +564,27 @@ $('recal-btn').addEventListener('click', async () => {
   } catch(e) { alert('Errore: ' + e); }
 });
 
+$('reset-stats').addEventListener('click', async () => {
+  if (!confirm('Azzerare snapshot, grafici e storico operazioni? Posizioni e saldi non verranno toccati.')) return;
+  const token = getStoredToken();
+  if (!token) return;
+  try {
+    const res = await fetch('/api/reset_stats', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + token, 'X-Run-Token': token }
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      try { localStorage.setItem('runToken', token); } catch (e) {}
+      alert(data.message || 'Statistiche azzerate.');
+      refresh();
+    } else {
+      if (res.status === 403) try { localStorage.removeItem('runToken'); } catch (e) {}
+      alert('Errore: ' + (data.message || data.error || res.statusText));
+    }
+  } catch(e) { alert('Errore: ' + e); }
+});
+
 refresh();
 // Niente polling dalle tab in background: ogni poll costa chiamate RPC
 setInterval(() => { if (!document.hidden) refresh(); }, 15000);
@@ -691,12 +713,21 @@ class DashboardHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
 
-        if path not in ("/api/run", "/api/pause", "/api/resume", "/api/release_funds", "/api/recalibrate_weights", "/api/ai_recalibrate"):
+        if path not in ("/api/run", "/api/pause", "/api/resume", "/api/release_funds", "/api/recalibrate_weights", "/api/ai_recalibrate", "/api/reset_stats"):
             self.send_error(404)
             return
 
         if not self._is_auth_valid():
             self._send_json(403, {"error": "unauthorized", "message": "Token non valido o mancante"})
+            return
+
+        if path == "/api/reset_stats":
+            try:
+                deleted = db_utils.reset_stats()
+                self._send_json(200, {"status": "success", "message": "Statistiche azzerate.", "deleted": deleted})
+            except Exception as exc:
+                logger.error("Errore reset statistiche DCA: %s", exc)
+                self._send_json(500, {"status": "error", "message": str(exc)})
             return
 
         if path in ("/api/recalibrate_weights", "/api/ai_recalibrate"):

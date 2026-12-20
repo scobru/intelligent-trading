@@ -244,6 +244,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       <span class="updated" id="last-update">Aggiornamento in corso...</span>
       <button class="run-btn" id="btn-run" onclick="triggerCycle()">⚡ Esegui Ciclo Ora</button>
       <button class="run-btn" style="background: var(--success); padding: 7px 14px; font-size: 12px;" onclick="emergencyResume()">🟢 Resume All</button>
+      <button class="run-btn" id="btn-reset-stats" onclick="resetStats()" style="background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.4); color: var(--warning);">🗑️ Reset Statistiche</button>
       <button class="panic-btn" id="btn-panic" onclick="emergencyPanic()">🚨 Emergency Stop</button>
     </div>
   </header>
@@ -738,6 +739,22 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       }
     }
 
+    async function resetStats() {
+      if (!confirm('Azzerare snapshot, grafici PnL, storico operazioni ed errori del Coordinator? Posizioni e saldi non verranno toccati.')) return;
+      try {
+        const res = await postCmd('/api/reset_stats');
+        if (!res.ok) { alert('Errore: ' + await cmdError(res)); return; }
+        if (chartInstance) {
+          chartInstance.destroy();
+          chartInstance = null;
+        }
+        await refresh();
+        alert('Statistiche del Coordinator azzerate.');
+      } catch(e) {
+        alert('Errore: ' + e);
+      }
+    }
+
     async function toggleAgentPause(aid, shouldPause) {
       const endpoint = shouldPause ? '/api/agent_pause/' + aid : '/api/agent_resume/' + aid;
       try {
@@ -1050,6 +1067,18 @@ class MasterDashboardHandler(BaseHTTPRequestHandler):
                 self._json(200, {"status": "resumed_all", "details": res})
             else:
                 self._json(200, {"status": "resumed_all"})
+            return
+
+        if path == "/api/reset_stats":
+            global _latest_status_cache
+            try:
+                deleted = db_utils.reset_stats()
+                _latest_status_cache = {}
+                logger.info("🗑️ Statistiche coordinator resettate dalla dashboard: %s", deleted)
+                self._json(200, {"status": "success", "message": "Statistiche azzerate.", "deleted": deleted})
+            except Exception as exc:
+                logger.error("Errore reset statistiche coordinator: %s", exc)
+                self._json(500, {"error": "reset_failed", "message": str(exc)})
             return
 
         self.send_response(404)

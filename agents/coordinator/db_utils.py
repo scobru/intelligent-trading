@@ -352,3 +352,21 @@ def get_agents_adjusted_performance(window_hours: float = 24.0) -> Dict[str, Dic
     finally:
         conn.close()
     return result
+
+
+def reset_stats() -> Dict[str, int]:
+    """Azzera snapshot, storico operazioni ed errori mantenendo intatto lo schema."""
+    conn = get_connection()
+    cur = conn.cursor()
+    deleted: Dict[str, int] = {}
+    try:
+        for table in ("agent_snapshots", "portfolio_snapshots", "rebalance_operations", "coordinator_errors"):
+            cur.execute(f"DELETE FROM {table};")
+            deleted[table] = cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    return deleted

@@ -195,3 +195,14 @@ def set_bot_paused(paused: bool, reason: str = "") -> None:
             INSERT INTO bot_control (key, value, updated_at) VALUES ('pause_reason', ?, ?)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;
         """, (reason or ("Pausa da Coordinatore/Operatore" if paused else "Operativo"), now))
+
+
+def reset_stats() -> Dict[str, int]:
+    """Azzera snapshot e storico operazioni mantenendo stato e controlli."""
+    init_db()
+    deleted: Dict[str, int] = {}
+    with _connect() as conn:
+        for table in ("snapshots", "operations"):
+            cur = conn.execute(f"DELETE FROM {table};")
+            deleted[table] = cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0
+    return deleted

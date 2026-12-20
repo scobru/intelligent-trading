@@ -91,6 +91,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   </div>
   <div class="header-actions">
     <span class="updated" id="updated"></span>
+    <button class="btn" id="reset-stats" style="background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.4); color: var(--warn);">🗑️ Reset Statistiche</button>
     <button class="btn" id="run">⚡ Esegui ciclo ora</button>
   </div>
 </header>
@@ -781,13 +782,21 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
-        if path not in ("/api/run", "/api/pause", "/api/resume", "/api/release_funds", "/api/liquidate"):
+        if path not in ("/api/run", "/api/pause", "/api/resume", "/api/release_funds", "/api/liquidate", "/api/reset_stats"):
             self.send_response(404)
             self.end_headers()
             return
 
         if not self._is_auth_valid():
             self._json(403, {"message": "Token non valido o DASHBOARD_RUN_TOKEN non configurato."})
+            return
+
+        if path == "/api/reset_stats":
+            try:
+                deleted = db_utils.reset_stats()
+                self._json(200, {"status": "success", "message": "Statistiche azzerate.", "deleted": deleted})
+            except Exception as exc:
+                self._json(500, {"status": "error", "message": str(exc)})
             return
 
         if path == "/api/pause":

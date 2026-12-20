@@ -92,6 +92,10 @@
       $('run').disabled = !meta.run_enabled;
       $('run').title = meta.run_enabled ? '' : 'Disattivato: imposta DASHBOARD_RUN_TOKEN';
     }
+    if ($('reset-stats')) {
+      $('reset-stats').disabled = !meta.run_enabled;
+      $('reset-stats').title = meta.run_enabled ? '' : 'Disattivato: imposta DASHBOARD_RUN_TOKEN';
+    }
     renderPaper(meta.mode === 'paper' ? meta.paper : null);
     // in paper il gas e' virtuale: il wallet vero non va tenuto d'occhio
     renderWallet(meta.mode === 'paper' ? null : meta.wallet);
@@ -204,22 +208,39 @@
       || empty(3, 'Nessun errore registrato.');
   }
 
-  // Esecuzione manuale protetta da token (DASHBOARD_RUN_TOKEN)
+  async function _postWithToken(url) {
+    let token = '';
+    try { token = localStorage.getItem('runToken') || ''; } catch (e) {}
+    if (!token) token = prompt('Token di esecuzione (DASHBOARD_RUN_TOKEN):') || '';
+    if (!token) return null;
+    const r = await fetch(url, { method: 'POST', headers: { 'X-Run-Token': token } });
+    const body = await r.json().catch(() => ({}));
+    if (r.ok) { try { localStorage.setItem('runToken', token); } catch (e) {} }
+    else if (r.status === 403) { try { localStorage.removeItem('runToken'); } catch (e) {} }
+    return { ok: r.ok, statusText: r.statusText, body };
+  }
+
+  // Esecuzione manuale e reset statistiche protetti da token (DASHBOARD_RUN_TOKEN)
   function setupRun(onDone) {
     const btn = $('run');
-    if (!btn) return;
-    btn.addEventListener('click', async () => {
-      let token = '';
-      try { token = localStorage.getItem('runToken') || ''; } catch (e) {}
-      if (!token) token = prompt('Token di esecuzione (DASHBOARD_RUN_TOKEN):') || '';
-      if (!token) return;
-      const r = await fetch('/api/run', { method: 'POST', headers: { 'X-Run-Token': token } });
-      const body = await r.json().catch(() => ({}));
-      if (r.ok) { try { localStorage.setItem('runToken', token); } catch (e) {} }
-      else if (r.status === 403) { try { localStorage.removeItem('runToken'); } catch (e) {} }
-      alert(body.message || r.statusText);
-      if (r.ok && onDone) setTimeout(onDone, 3000);
-    });
+    if (btn) {
+      btn.addEventListener('click', async () => {
+        const res = await _postWithToken('/api/run');
+        if (!res) return;
+        alert(res.body.message || res.statusText);
+        if (res.ok && onDone) setTimeout(onDone, 3000);
+      });
+    }
+    const resetBtn = $('reset-stats');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', async () => {
+        if (!confirm('Azzerare snapshot, grafici, storico operazioni ed errori? Posizioni e saldi non verranno toccati.')) return;
+        const res = await _postWithToken('/api/reset_stats');
+        if (!res) return;
+        alert(res.body.message || res.statusText);
+        if (res.ok && onDone) onDone();
+      });
+    }
   }
 
   // Tabs generici: <div class="tabs" data-tabs="gruppo"><button class="tab" data-tab="x">
