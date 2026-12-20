@@ -41,8 +41,14 @@ PAPER_TRADING = _b("PAPER_TRADING", True)
 PAPER_START_USDC = _f("PAPER_START_USDC", 10000.0)
 
 # --- Master Treasury Wallet ---
-MASTER_WALLET_ADDRESS = os.getenv("MASTER_WALLET_ADDRESS", "").strip()
 MASTER_PRIVATE_KEY = os.getenv("MASTER_PRIVATE_KEY", "").strip()
+MASTER_WALLET_ADDRESS = os.getenv("MASTER_WALLET_ADDRESS", "").strip()
+if not MASTER_WALLET_ADDRESS and MASTER_PRIVATE_KEY:
+    try:
+        from eth_account import Account
+        MASTER_WALLET_ADDRESS = Account.from_key(MASTER_PRIVATE_KEY).address
+    except Exception:
+        pass
 
 # --- Contratti Base L2 ---
 USDC_ADDRESS = os.getenv("USDC_ADDRESS", "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913")

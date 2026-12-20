@@ -81,3 +81,14 @@ def test_fee_too_high_check():
     treasury.eth_price = 3000.0  # fee ~ $0.195
     assert treasury.fee_too_high(5.0) is True     # > 2% di $5
     assert treasury.fee_too_high(100.0) is False
+
+
+def test_treasury_derives_master_address_from_private_key(monkeypatch):
+    from eth_account import Account
+    acct = Account.create()
+    monkeypatch.setattr(config, "PAPER_TRADING", False)
+    monkeypatch.setattr(config, "MASTER_WALLET_ADDRESS", "")
+    monkeypatch.setattr(config, "MASTER_PRIVATE_KEY", acct.key.hex())
+
+    t = Treasury()
+    assert t.master_address.lower() == acct.address.lower()

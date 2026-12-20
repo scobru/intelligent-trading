@@ -31,8 +31,13 @@ ERC20_ABI = [
 class Treasury:
     def __init__(self):
         self.w3 = Web3(Web3.HTTPProvider(config.BASE_RPC_URL))
-        self.master_address = config.MASTER_WALLET_ADDRESS
         self.private_key = config.MASTER_PRIVATE_KEY
+        self.master_address = config.MASTER_WALLET_ADDRESS
+        if not self.master_address and self.private_key:
+            try:
+                self.master_address = Account.from_key(self.private_key).address
+            except Exception:
+                pass
         self.usdc_address = Web3.to_checksum_address(config.USDC_ADDRESS) if config.USDC_ADDRESS else None
 
         if self.usdc_address:
