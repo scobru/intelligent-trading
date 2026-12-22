@@ -1,3 +1,4 @@
+import html
 import os
 import time
 import json
@@ -72,7 +73,8 @@ def notify_cycle_result(
     direction = str(decision.get("direzione", decision.get("direction", ""))).upper()
     portion = decision.get("porzione_target_saldo", decision.get("target_portion_of_balance", 0))
     leverage = decision.get("leva", decision.get("leverage", "1x"))
-    reason = decision.get("motivo", decision.get("reason", "Nessuna motivazione salvata."))
+    # Testo libero dell'AI/errori: un "<" non escapato fa rifiutare il messaggio (parse_mode HTML)
+    reason = html.escape(str(decision.get("motivo", decision.get("reason", "Nessuna motivazione salvata."))))
 
     # Emoji in base all'azione
     if op == "OPEN":
@@ -99,7 +101,7 @@ def notify_cycle_result(
             exec_str = str(execution_result)
             if len(exec_str) > 100:
                 exec_str = exec_str[:100] + "..."
-            lines.append(f"⚡ <b>Risultato:</b> <code>{exec_str}</code>")
+            lines.append(f"⚡ <b>Risultato:</b> <code>{html.escape(exec_str)}</code>")
 
     # Stato Conto
     if account_status:
@@ -142,7 +144,7 @@ def notify_error(error_msg: str):
         "⚠️ <b>Allarme Intelligent Trading Agent</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━\n"
         f"Si è verificato un errore durante il ciclo di trading:\n"
-        f"<code>{error_msg}</code>\n"
+        f"<code>{html.escape(str(error_msg))}</code>\n"
         "━━━━━━━━━━━━━━━━━━━━━━\n"
         "<i>Il bot riproverà automaticamente al prossimo intervallo schedulato.</i>"
     )

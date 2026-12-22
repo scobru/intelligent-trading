@@ -185,6 +185,8 @@ class SynFuturesTrader:
             amms = inst.get("amms") or {}
             if amms and self.PERP_EXPIRY not in amms:
                 continue  # nessun perpetual su questo strumento
+            if inst.get("condition") not in (None, 0):
+                continue  # strumento FROZEN/RESOLVED: ogni trade fa revert (BadInstrumentCondition)
             base, quote = parts[0], parts[1]
             if quote not in ("USDC", "USDB", "USDT"):
                 continue

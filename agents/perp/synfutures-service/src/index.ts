@@ -9,11 +9,13 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import { ethers } from 'ethers';
 import path from 'path';
+import util from 'util';
 import { SynFuturesService } from './synfutures';
 
 // L'SDK (web3-core) stampa uno stack trace per un bug noto nel parsing della receipt
 // anche quando la tx e' andata a buon fine: la verifica on-chain la fa synfutures.ts.
 const RECEIPT_NOISE = 'handleReceipt exception';
+const redactRpcKeys = (text: string) => text.replace(/(\/v[23]\/)[A-Za-z0-9_-]{8,}/g, '$1***');
 for (const level of ['log', 'error', 'warn'] as const) {
     const original = console[level].bind(console);
     console[level] = (...args: any[]) => {
@@ -21,7 +23,8 @@ for (const level of ['log', 'error', 'warn'] as const) {
             original('[WARN] SDK handleReceipt parsing error ignorato (tx verificata on-chain)');
             return;
         }
-        original(...args);
+        // Gli errori ethers includono l'URL RPC completo: nasconde la API key (es. Alchemy /v2/<key>)
+        original(redactRpcKeys(util.format(...args)));
     };
 }
 
@@ -115,6 +118,8 @@ app.get('/instruments', asyncHandler(async (req, res) => {
             base: info.base,
             quote: info.quote,
             minTradeValue: inst.minTradeValue?.toString() || '0',
+            // 0 = NORMAL; FROZEN/RESOLVED instruments revert every trade with BadInstrumentCondition()
+            condition: inst.state?.condition,
             amms: Object.fromEntries(
                 Array.from((inst.pairs as Map<number, any>)?.entries() || []).map((entry: unknown) => {
                     const [expiry, pair] = entry as [number, any];

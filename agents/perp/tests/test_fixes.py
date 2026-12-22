@@ -273,3 +273,17 @@ def test_state_files_default_to_persistent_data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(config.os.path, "abspath", lambda p: str(tmp_path / "config.py"))
     (tmp_path / "data").mkdir()
     assert config.persistent_path("trading_agent.db") == str(tmp_path / "data" / "trading_agent.db")
+
+
+def test_tradable_markets_skip_frozen_instruments():
+    """Uno strumento FROZEN/RESOLVED fa revert a ogni trade (BadInstrumentCondition): va escluso."""
+    from unittest.mock import patch
+    import synfutures_trader as st
+    t = st.SynFuturesTrader.__new__(st.SynFuturesTrader)
+    t._markets, t._markets_at = {}, 0
+    perp = str(t.PERP_EXPIRY)
+    with patch.object(st.SynFuturesTrader, "_make_request", return_value=[
+        {"symbol": "ETH-USDC-LINK", "amms": {perp: {}}, "condition": 1},
+        {"symbol": "BTC-USDC-LINK", "amms": {perp: {}}, "condition": 0},
+    ]):
+        assert t.get_tradable_markets() == {"BTC": "BTC-USDC-LINK"}
