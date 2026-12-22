@@ -201,6 +201,8 @@ class BaseClient:
         """
         Approva il Gate di SynFutures e deposita il token (es. USDC).
         """
+        if not config.SYNFUTURES_ENABLED:
+            raise BaseChainError(config.SYNFUTURES_DISABLED_MSG)
         token = Web3.to_checksum_address(token_address)
         amount_raw = int(amount_float * (10 ** self.decimals(token_address)))
         if amount_raw <= 0:

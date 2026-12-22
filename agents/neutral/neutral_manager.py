@@ -201,6 +201,8 @@ class NeutralManager:
     def check_open(self, decision: Dict[str, Any], status: Dict[str, Any],
                    markets: Dict[str, Dict[str, Any]]) -> Tuple[Optional[str], Dict[str, Any]]:
         """Restituisce (motivo del rifiuto, piano). Motivo None = si puo' aprire."""
+        if not self.paper and not config.SYNFUTURES_ENABLED:
+            return config.SYNFUTURES_DISABLED_MSG, {}
         asset = decision.get("asset")
         if asset not in config.NEUTRAL_ASSETS:
             return f"asset {asset!r} non gestito (ammessi: {', '.join(config.NEUTRAL_ASSETS)})", {}

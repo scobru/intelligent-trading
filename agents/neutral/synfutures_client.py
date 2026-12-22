@@ -119,6 +119,8 @@ class SynFuturesClient:
 
     # ------------------------------------------------------------ operazioni
     def deposit_usdc(self, amount: float) -> Dict[str, Any]:
+        if not config.SYNFUTURES_ENABLED:
+            raise SynFuturesError(config.SYNFUTURES_DISABLED_MSG)
         return self._request("POST", "/gate/deposit", {"token": "USDC", "amount": f"{amount:.6f}"})
 
     def withdraw_usdc(self, amount: float) -> Dict[str, Any]:

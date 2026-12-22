@@ -58,6 +58,11 @@ FEE_TIERS = (100, 500, 3000, 10000)
 
 # SynFutures V3 Gate (contratto di deposito collaterale su Base)
 SYNFUTURES_GATE = "0x208B443983D8BcC8578e9D86Db23FbA547071270"
+# Exploit del 21/12/2026 su Base, contratti sospesi: niente nuovi depositi ne'
+# posizioni. Costante e non variabile d'ambiente, cosi' un .env esistente non puo'
+# riattivarli. Ritiri e chiusure restano permessi.
+SYNFUTURES_ENABLED = False
+SYNFUTURES_DISABLED_MSG = "SynFutures sospeso dopo l'exploit del 21/12/2026: depositi e aperture bloccati"
 GATE_MARGIN_BUFFER = _f("GATE_MARGIN_BUFFER", 1.20)  # cuscinetto di sicurezza (+20%)
 
 KNOWN_ASSETS = {

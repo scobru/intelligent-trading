@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -235,6 +236,25 @@ class GateMarginTest(unittest.TestCase):
         config.PAPER_TRADING = False
         mgr = NeutralManager(client=None, synfutures=None)
         m = market(mark=1000, fair=1001, long_=2000, short=1000)
+        with mock.patch.object(config, "SYNFUTURES_ENABLED", True):
+            self._check_open_with_gate_balance(mgr, m)
+        reason, _ = mgr.check_open({"operation": "open", "asset": "ETH"}, {"positions": []}, {"ETH": m})
+        self.assertIn("SynFutures sospeso", reason)
+
+    def test_deposit_blocked_withdraw_allowed(self):
+        from base_client import BaseChainError, BaseClient
+        from synfutures_client import SynFuturesClient, SynFuturesError
+        sf = SynFuturesClient()
+        with mock.patch.object(sf, "_request") as req:
+            with self.assertRaises(SynFuturesError):
+                sf.deposit_usdc(10)
+            req.assert_not_called()
+            sf.withdraw_usdc(10)
+            req.assert_called_once()
+        with self.assertRaises(BaseChainError):
+            BaseClient.deposit_to_gate(mock.MagicMock(), config.USDC, 10)
+
+    def _check_open_with_gate_balance(self, mgr, m):
 
         # Scenario: Total portfolio = $300 (idle = $300).
         # Target portion = 0.5 -> Capital = $150 ($100 notional, $50 margin).
