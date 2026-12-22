@@ -264,6 +264,9 @@ export class SynFuturesService {
 
         const instrument = await this.getInstrument(params.instrumentSymbol);
         if (!instrument) throw new Error(`Instrument ${params.instrumentSymbol} not found`);
+        if (instrument.state?.condition !== undefined && instrument.state.condition !== 0) {
+            throw new Error(`Instrument ${params.instrumentSymbol} not tradable (condition ${instrument.state.condition}: 1=FROZEN, 2=RESOLVED)`);
+        }
 
         const pair = instrument.getPairModel(PERP_EXPIRY);
         if (!pair) throw new Error(`No perpetual pair found for ${params.instrumentSymbol}`);

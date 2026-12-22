@@ -9,6 +9,13 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import { ethers } from 'ethers';
 import path from 'path';
+import util from 'util';
+
+// Gli errori ethers includono l'URL RPC completo: nasconde la API key (es. Alchemy /v2/<key>)
+for (const level of ['log', 'error', 'warn'] as const) {
+    const original = console[level].bind(console);
+    console[level] = (...args: any[]) => original(util.format(...args).replace(/(\/v[23]\/)[A-Za-z0-9_-]{8,}/g, '$1***'));
+}
 import { SynFuturesService } from './synfutures';
 
 // Load environment variables
