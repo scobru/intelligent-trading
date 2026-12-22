@@ -229,6 +229,14 @@ class Coordinator:
                 logger.info("   -> [Soglia Minima] %s", p_note)
 
         executed_actions = 0
+        if not alloc_plan["rebalance_needed"]:
+            # Senza questa riga un drift sotto soglia (es. Perp da finanziare) non lascia traccia nel log
+            gaps = [
+                f"{aid.upper()} target ${a['target_usd']:.2f} / attuale ${a['actual_usd']:.2f}"
+                for aid, a in alloc_plan.get("allocations", {}).items() if abs(a.get("drift_usd", 0.0)) >= 1.0
+            ]
+            logger.info("   -> Nessuna azione di ribilanciamento (soglie: drift >= $%.2f e >= %.1f%%). %s",
+                        config.MIN_REBALANCE_USD, config.REBALANCE_THRESHOLD_PCT, "; ".join(gaps) or "Allocazioni in linea.")
         if alloc_plan["rebalance_needed"]:
             logger.info("   -> Rilevate %d azioni di ribilanciamento consigliate:", len(alloc_plan["actions"]))
             for act in alloc_plan["actions"]:
