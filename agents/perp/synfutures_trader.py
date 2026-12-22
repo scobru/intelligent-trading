@@ -398,6 +398,8 @@ class SynFuturesTrader:
         Usa primariamente il microservizio REST (synfutures-service); se non risponde,
         fa fallback sulla chiamata diretta on-chain Web3 (BaseClient.deposit_to_gate).
         """
+        if not config.SYNFUTURES_ENABLED:
+            raise RuntimeError(config.SYNFUTURES_DISABLED_MSG)
         if amount <= 0:
             raise ValueError("Importo di deposito non valido")
 
@@ -691,6 +693,10 @@ class SynFuturesTrader:
             if op == "hold":
                 logger.info(f"[SynFuturesTrader] HOLD — nessuna azione per {raw_symbol}.")
                 return {"status": "hold", "message": f"No action taken for {raw_symbol}."}
+
+            if op == "open" and not config.SYNFUTURES_ENABLED:
+                logger.warning(f"[SynFuturesTrader] {config.SYNFUTURES_DISABLED_MSG}")
+                return {"status": "rejected", "message": config.SYNFUTURES_DISABLED_MSG}
 
             # Coppia inesistente su SynFutures: scarta il segnale invece di far
             # fallire il ciclo con "Instrument ... not found"

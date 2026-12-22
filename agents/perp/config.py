@@ -94,7 +94,12 @@ MIN_ETH_SWAP_AMOUNT = _f("MIN_ETH_SWAP_AMOUNT", 0.002)    # Minimo di ETH spendi
 USDC_AUTO_SWAP_THRESHOLD = _f("USDC_AUTO_SWAP_THRESHOLD", 5.0)  # Se wallet USDC < soglia, prova auto-refuel
 
 # ---------------------------------------------------------------- Auto-Deposito Gate SynFutures
-AUTO_DEPOSIT_GATE = _b("AUTO_DEPOSIT_GATE", True)         # Deposita automaticamente USDC sul Gate se insufficiente
+# Exploit del 21/12/2026 su Base, contratti sospesi: niente nuovi depositi ne'
+# posizioni. Costante e non variabile d'ambiente, cosi' un .env esistente non puo'
+# riattivarli. Ritiri e chiusure restano permessi.
+SYNFUTURES_ENABLED = False
+SYNFUTURES_DISABLED_MSG = "SynFutures sospeso dopo l'exploit del 21/12/2026: depositi e aperture bloccati"
+AUTO_DEPOSIT_GATE = SYNFUTURES_ENABLED and _b("AUTO_DEPOSIT_GATE", True)         # Deposita automaticamente USDC sul Gate se insufficiente
 GATE_MARGIN_BUFFER = _f("GATE_MARGIN_BUFFER", 1.20)       # Cuscinetto sicurezza (+20%) sul margine richiesto
 MIN_GATE_DEPOSIT = _f("MIN_GATE_DEPOSIT", 1.0)            # Deposito minimo in USDC
 MIN_NOTIONAL_USD = _f("MIN_NOTIONAL_USD", 70.0)           # Nozionale minimo SynFutures V3 su Base
