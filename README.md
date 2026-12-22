@@ -26,7 +26,7 @@ is enforced in the executor's code and cannot be bypassed from the prompt.
 
 | Agent | Strategy | Risk | Protocols on Base |
 |---|---|---|---|
-| [**perp**](https://github.com/scobru/intelligent-trading-agent-perp) | Directional perpetuals with leverage | High | SynFutures V3 |
+| [**perp**](https://github.com/scobru/intelligent-trading-agent-perp) | Directional perpetuals with leverage | High | Veranta |
 | [**degen**](https://github.com/scobru/intelligent-trading-agent-degen) | Speculative spot on new tokens and memecoins | Very high | Uniswap V3, GoPlus security screening |
 | [**yield**](https://github.com/scobru/intelligent-trading-agent-yield) | Passive yield on lending markets and vaults, optional looping | Low | Aave V3, Morpho, Moonwell, Compound, ERC-4626 |
 | [**neutral**](https://github.com/scobru/intelligent-trading-agent-neutral) | Delta-neutral funding carry (long spot + short perp) | Low-medium | Uniswap V3 + SynFutures V3 |

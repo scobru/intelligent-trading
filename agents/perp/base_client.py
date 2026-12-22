@@ -5,7 +5,7 @@ Include:
 - Lettura saldi ETH nativo, WETH, USDC
 - Wrap / Unwrap di ETH <-> WETH
 - Controllo allowance ed approvazione ERC-20
-- Interazione diretta con il contratto Gate di SynFutures (deposit / withdraw / reserveOf)
+- Interazione diretta con il contratto Gate di SynFutures (withdraw / reserveOf, per recuperare i fondi rimasti)
 - Gestione gas, sicurezza e dry-run
 """
 
@@ -91,7 +91,7 @@ WETH_ABI = [
 
 def encode_gate_param(token_address: str, amount_raw: int) -> bytes:
     """
-    Codifica i parametri per deposit e withdraw sul Gate di SynFutures:
+    Codifica i parametri per withdraw sul Gate di SynFutures:
     96-bit (12 bytes) uint96 amount + 160-bit (20 bytes) address token = 32 bytes (bytes32).
     """
     token_clean = Web3.to_checksum_address(token_address).lower().replace("0x", "")
@@ -214,34 +214,6 @@ class BaseClient:
     def gate_balance_of_float(self, token_address: str, address: str = None) -> float:
         raw = self.gate_balance_of(token_address, address)
         return raw / (10 ** self.decimals(token_address))
-
-    def deposit_to_gate(self, token_address: str, amount_float: float) -> Dict[str, Any]:
-        """
-        Approva il Gate di SynFutures e deposita il token (es. USDC).
-        """
-        if not config.SYNFUTURES_ENABLED:
-            raise BaseChainError(config.SYNFUTURES_DISABLED_MSG)
-        token = Web3.to_checksum_address(token_address)
-        amount_raw = int(amount_float * (10 ** self.decimals(token_address)))
-        if amount_raw <= 0:
-            raise BaseChainError("Importo di deposito non valido")
-
-        allow_res = self.ensure_allowance(token, config.SYNFUTURES_GATE, amount_raw)
-
-        param = encode_gate_param(token, amount_raw)
-        tx = self.gate_contract().functions.deposit(param).build_transaction({
-            "from": self.address,
-            "nonce": self.w3.eth.get_transaction_count(self.address),
-            "chainId": config.CHAIN_ID,
-            "value": 0,
-        })
-        tx.pop("maxFeePerGas", None)
-        tx.pop("maxPriorityFeePerGas", None)
-        sym = self.symbol(token_address)
-        res = self.send_transaction(tx, description=f"deposito Gate ({amount_float:.4f} {sym})")
-        if allow_res:
-            res["approval_tx"] = allow_res
-        return res
 
     def withdraw_from_gate(self, token_address: str, amount_float: float) -> Dict[str, Any]:
         """

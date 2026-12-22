@@ -233,7 +233,7 @@ def _bear_panic_small_status():
 
 
 def test_small_capital_boosts_perp_instead_of_pruning_it():
-    """$115 in BEAR_PANIC: Perp al 10% ($11.5) sarebbe sotto i $15, il boost lo porta ad almeno il 20% e lo finanzia."""
+    """$115 in BEAR_PANIC: Perp al 10% ($11.5) sarebbe sotto i $22, il boost lo porta ad almeno il 20% e lo finanzia."""
     weights = {"dca": 0.6, "degen": 0.15, "neutral": 0.15, "perp": 0.10, "lp": 0.0, "yield": 0.0}
     plan = CapitalAllocator().compute_allocation_plan("BEAR_PANIC", _bear_panic_small_status(), 23.64, weights)
     perp = plan["allocations"]["perp"]

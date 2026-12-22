@@ -108,7 +108,7 @@ def notify_cycle_result(
         balance = account_status.get("balance_usd", 0.0)
         positions = account_status.get("open_positions", [])
         lines.append("")
-        label = "Collaterale virtuale" if account_status.get("paper_trading") else "Saldo Gate"
+        label = "Collaterale virtuale" if account_status.get("paper_trading") else "USDC disponibili"
         lines.append(f"💰 <b>{label}:</b> ${float(balance):.2f} USDC")
         eth = account_status.get("wallet_eth_balance")
         if eth is not None and not account_status.get("paper_trading"):
@@ -169,7 +169,7 @@ def _handle_command(text: str, chat_id: str):
             "• /sentiment - Indice Fear & Greed attuale\n"
             "• /signals - Ultimo segnale e motivazione dell'AI\n"
             "• /help - Mostra questo messaggio di aiuto\n\n"
-            "<i>Il bot opera automaticamente ogni 15 minuti su SynFutures (Base DEX).</i>"
+            "<i>Il bot opera automaticamente ogni 15 minuti su Veranta (Base DEX).</i>"
         )
         send_telegram_message(help_msg, chat_id=chat_id)
 
@@ -206,10 +206,10 @@ def _handle_command(text: str, chat_id: str):
             data = get_db_data()
             positions = data.get("positions", [])
             if not positions:
-                send_telegram_message("ℹ️ Nessuna posizione aperta al momento su SynFutures.", chat_id=chat_id)
+                send_telegram_message("ℹ️ Nessuna posizione aperta al momento su Veranta.", chat_id=chat_id)
                 return
 
-            lines = ["📊 <b>Posizioni Aperte (SynFutures):</b>", "━━━━━━━━━━━━━━━━━━━━━━"]
+            lines = ["📊 <b>Posizioni Aperte (Veranta):</b>", "━━━━━━━━━━━━━━━━━━━━━━"]
             for p in positions:
                 side_icon = "🟢" if p.get("side", "").lower() == "long" else "🔴"
                 pnl = float(p.get("pnl_usd", 0.0))

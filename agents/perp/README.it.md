@@ -1,6 +1,6 @@
 <img src="static/icon.svg" alt="" width="88" height="88" align="left">
 
-# Intelligent Trading Agent (SynFutures & OpenRouter)
+# Intelligent Trading Agent (Veranta & OpenRouter)
 
 <br clear="left">
 
@@ -10,7 +10,7 @@
 
 ![Trading Agent](/img.jpg)
 
-**Intelligent Trading Agent** è un agente di trading quantitativo e AI-driven basato sulla struttura di [rizzo-trading-agent](https://github.com/Rizzo-AI-Academy/rizzo-trading-agent), specificamente adattato per operare sul DEX perpetuo decentralizzato **SynFutures V3** (su rete **Base**) e potenziato tramite i modelli LLM accessibili via **OpenRouter** (`openrouter/free`).
+**Intelligent Trading Agent** è un agente di trading quantitativo e AI-driven basato sulla struttura di [rizzo-trading-agent](https://github.com/Rizzo-AI-Academy/rizzo-trading-agent), specificamente adattato per operare sul DEX perpetuo decentralizzato **Veranta** (su rete **Base**) e potenziato tramite i modelli LLM accessibili via **OpenRouter** (`openrouter/free`).
 
 L’agente analizza dati di mercato intraday (15m), indicatori tecnici, sentiment, notizie e previsioni di serie temporali per formulare e piazzare automaticamente ordini di trading in leva su asset crypto principali (`BTC`, `ETH`).
 
@@ -18,7 +18,7 @@ L’agente analizza dati di mercato intraday (15m), indicatori tecnici, sentimen
 
 ## 🌟 Caratteristiche Principali
 
-- 🔄 **Integrazione SynFutures V3 (Base Chain)**: Esecuzione ordini perpetual (LONG/SHORT), chiusura posizioni e consultazione balance USDC tramite il microservizio Node.js dedicato (`synfutures-service`) basato sull'SDK ufficiale `@synfutures/oyster-sdk`.
+- 🔄 **Integrazione Veranta (ex Avantis, su Base)**: ordini perpetual LONG/SHORT tramite l'SDK ufficiale `veranta-sdk`, firmati in locale con una API key delegata e inviati senza gas. Lo stop loss è registrato on-chain insieme all'ordine.
 - 🧠 **Decision Engine OpenRouter (`openrouter/free`)**: Generazione automatica dei segnali di trading in formato JSON strutturato, validato e compatibile, minimizzando i costi delle API tramite il router gratuito di OpenRouter.
 - 📊 **Analisi Tecnica Intraday (15m)**: Indicatori multi-timeframe calcolati con `ta` e `ccxt` (EMA 20/50, MACD, RSI 7/14, ATR 3/14, Pivot Points Giornalieri e Orderbook Volume).
 - 🔮 **Machine Learning Forecasting**: Modelli predittivi basati su `Prophet` di Meta per stimare l'andamento dei prezzi a 15 minuti e ad 1 ora.
@@ -32,14 +32,8 @@ L’agente analizza dati di mercato intraday (15m), indicatori tecnici, sentimen
 
 ```
 intelligent-trading-agent/
-├── synfutures-service/       # Microservizio Node.js (Oyster SDK SynFutures su Base)
-│   ├── src/
-│   │   ├── index.ts          # Server REST API Express (porta 3100)
-│   │   └── synfutures.ts     # Wrapper Oyster SDK per transazioni on-chain
-│   ├── package.json
-│   └── tsconfig.json
-├── main.py                   # Script principale: pipeline dati -> OpenRouter -> esecuzione SynFutures
-├── synfutures_trader.py      # Adapter di trading per SynFutures (sostituto di HyperLiquidTrader)
+├── main.py                   # Script principale: pipeline dati -> OpenRouter -> esecuzione Veranta
+├── veranta_trader.py         # Adapter di trading per Veranta (sostituto di HyperLiquidTrader)
 ├── paper.py                  # Conto perpetual virtuale per il paper trading
 ├── dashboard.py              # Dashboard web (stile in static/dashboard.css|js)
 ├── trading_agent.py          # Modulo decisionale LLM con OpenRouter (openrouter/free)
@@ -50,7 +44,6 @@ intelligent-trading-agent/
 ├── whalealert.py             # Monitoraggio transazioni balene
 ├── utils.py                  # Controllo Stop Loss e deltas di stato
 ├── db_utils.py               # Logger persistente SQLite (trading_agent.db)
-├── test_trading.py           # Script di test per ordini e verifica account
 ├── system_prompt.txt         # Prompt di sistema per l'LLM
 ├── formatted_system_prompt.txt # Esempio prompt assemblato
 ├── account_status_old.json   # Cache storico posizioni
@@ -64,7 +57,6 @@ intelligent-trading-agent/
 
 ### 1. Prerequisiti
 - Python 3.10+
-- Node.js 18+ (con npm o pnpm o yarn)
 
 ### 2. Configurazione Ambiente Python
 Installa le dipendenze Python:
@@ -72,15 +64,12 @@ Installa le dipendenze Python:
 pip install -r requirements.txt
 ```
 
-### 3. Configurazione del Microservizio SynFutures
-Il microservizio gestisce la firma crittografica delle transazioni EVM e l'interazione diretta con i contratti Oyster su Base:
-```bash
-cd synfutures-service
-npm install
-npm run build
-npm start
-```
-Il servizio partirà di default su `http://localhost:3100`.
+### 3. API key di Veranta
+1. Apri <https://delegate.veranta.xyz/>, collega il **wallet del bot** e crea una API key.
+2. Approva gli USDC quando richiesto.
+3. Imposta la chiave come `VERANTA_PRIVATE_KEY` (`AGENT_PERP_VERANTA_PRIVATE_KEY` nel monorepo).
+
+La chiave può fare trading per il wallet ma non spostarne i fondi. Quando scade, creane una nuova.
 
 ### 4. Configurazione Variabili d'Ambiente
 Copia il file `.env.example` in `.env` e inserisci le tue chiavi:
@@ -89,16 +78,15 @@ cp .env.example .env
 ```
 Variabili richieste:
 - `OPENROUTER_API_KEY`: La tua chiave API da [openrouter.ai](https://openrouter.ai/)
-- `SYNFUTURES_WALLET`: Indirizzo del tuo wallet (Base chain)
-- `SYNFUTURES_PRIVATE_KEY`: Chiave privata per firmare le transazioni
-- `SYNFUTURES_SERVICE_URL`: `http://localhost:3100` (default)
+- `WALLET_ADDRESS`: Indirizzo del tuo wallet (Base chain)
+- `PRIVATE_KEY`: chiave del wallet, usata per il refuel ETH -> USDC e per ritirare i residui da SynFutures
+- `VERANTA_PRIVATE_KEY`: API key di Veranta (vedi punto 3)
 - `SQLITE_DB_PATH`: Percorso database SQLite locale (opzionale, default: `trading_agent.db`)
 - `CMC_PRO_API_KEY`: Opzionale (il bot usa già di default l'API 100% gratuita di Alternative.me)
 
-### 5. Verifica e Test
-Per testare la connessione al servizio SynFutures e verificare la risposta del trader:
+### 5. Verifica
 ```bash
-python test_trading.py
+python -m pytest tests
 ```
 
 ### 6. Esecuzione Live (Locale)
@@ -115,8 +103,8 @@ Il progetto è preconfigurato per il deployment istantaneo su **CapRover** o qua
 
 ### File di configurazione inclusi:
 - **`captain-definition`**: File standard per CapRover (`schemaVersion: 2` che punta a `Dockerfile`).
-- **`Dockerfile`**: Immagine unificata multi-ambiente con Python 3.11 + Node.js 20.
-- **`start.sh`**: Avvia automaticamente `synfutures-service` in background, attende che sia pronto, e fa girare `main.py` ad intervalli regolari (default: ogni 900 secondi / 15 minuti).
+- **`Dockerfile`**: immagine Python 3.11.
+- **`start.sh`**: avvia la dashboard e fa girare `main.py` ad intervalli regolari (default: ogni 900 secondi / 15 minuti).
 - **`docker-compose.yml`**: Per esecuzione o test rapido in locale.
 
 ### Deployment su CapRover:
@@ -124,9 +112,9 @@ Il progetto è preconfigurato per il deployment istantaneo su **CapRover** o qua
 2. Nella scheda **App Configs**:
    - Inserisci le tue variabili d'ambiente (Environment Variables):
      - `OPENROUTER_API_KEY`
-     - `SYNFUTURES_WALLET`
-     - `SYNFUTURES_PRIVATE_KEY`
-     - `SYNFUTURES_SERVICE_URL=http://localhost:3100`
+     - `WALLET_ADDRESS`
+     - `PRIVATE_KEY`
+     - `VERANTA_PRIVATE_KEY`
      - `INTERVAL_SECONDS=900` (intervallo di trading, 15 minuti)
      - `SQLITE_DB_PATH=/app/data/trading_agent.db`
    - Configura un volume persistente per salvare il database:
@@ -150,9 +138,9 @@ docker compose logs -f
 
 ## 🛡️ Gestione del Rischio
 - Ogni operazione include un calcolo dinamico del margine in base alla frazione di capitale allocata (`target_portion_of_balance`).
-- Verifica automatica del notional minimo richiesto su Base (~$70) prima dell'invio a SynFutures.
-- Solo coppie esistenti: a ogni ciclo i ticker di `TRADING_TICKERS` (default `BTC,ETH`) vengono confrontati con gli strumenti perpetual di SynFutures (`/instruments`); quelli assenti sono esclusi da analisi, prompt e ordini, e un segnale su una coppia non quotata diventa `hold`/`rejected` invece di un errore.
-- Tracciamento locale degli Stop Loss tramite `utils.py` e `account_status_old.json`.
+- Verifica automatica del notional minimo (letto da Veranta, di solito $100) prima dell'invio: con leva 5x servono almeno $20 di USDC.
+- Solo coppie esistenti: a ogni ciclo i ticker di `TRADING_TICKERS` (default `BTC,ETH`) vengono confrontati con gli strumenti perpetual di Veranta; quelli assenti sono esclusi da analisi, prompt e ordini, e un segnale su una coppia non quotata diventa `hold`/`rejected` invece di un errore.
+- Stop loss on-chain, impostato insieme a ogni ordine; tracciamento locale tramite `utils.py` e `account_status_old.json`.
 
 ---
 
@@ -161,15 +149,14 @@ docker compose logs -f
 Con `PAPER_TRADING=true` l'agente opera su un **conto perpetual virtuale**
 (`PAPER_START_USDC`, default $1000) con **prezzi di mercato reali**: gli ordini
 vengono eseguiti davvero contro il collaterale finto, quindi si vedono P&L,
-stop loss e liquidazioni lavorare senza capitale su SynFutures.
+stop loss e liquidazioni lavorare senza capitale su Veranta.
 
 | Reale | Simulato |
 |-------|----------|
-| prezzi (Binance, fallback Kraken), decisioni del modello, dimensionamento e nozionale minimo | collaterale sul Gate, riempimento (± `PAPER_SLIPPAGE_BPS`), fee (`PAPER_FEE_BPS`), stop loss e liquidazioni controllati a ogni ciclo |
+| prezzi (Binance, fallback Kraken), decisioni del modello, dimensionamento e nozionale minimo | collaterale, riempimento (± `PAPER_SLIPPAGE_BPS`), fee (`PAPER_FEE_BPS`), stop loss e liquidazioni controllati a ogni ciclo |
 
-In paper non servono wallet, chiave privata né il microservizio
-`synfutures-service` (`start.sh` non lo avvia). Funding rate e prezzo
-dell'oracolo SynFutures non sono simulati. Lo stato vive in
+In paper non servono wallet né chiavi. Funding rate e prezzo
+dell'oracolo Veranta non sono simulati. Lo stato vive in
 `paper_account.json` accanto al database (sul volume persistente): per
 ricominciare da zero cancellalo.
 
@@ -239,7 +226,7 @@ Questo software è sperimentale ed è fornito "così com'è", senza garanzie di 
   committarla mai. Senza `DASHBOARD_RUN_TOKEN` i comandi della dashboard restano disattivati:
   impostalo con un valore lungo e casuale prima di esporla su Internet.
 - **Leggi e tasse.** Sei responsabile del rispetto delle norme e degli obblighi fiscali del tuo paese.
-- **Ordini perp.** Qui `DRY_RUN` blocca solo gli swap on-chain (refuel, deposito sul Gate): gli ordini su SynFutures partono appena il microservizio ha la chiave. Per provare usa `PAPER_TRADING=true` (il `.env.example` parte così). Con la leva le perdite possono superare rapidamente il margine.
+- **Ordini perp.** Qui `DRY_RUN` blocca solo gli swap on-chain (refuel): gli ordini su Veranta partono appena è impostata la API key. Per provare usa `PAPER_TRADING=true` (il `.env.example` parte così). Con la leva le perdite possono superare rapidamente il margine.
 
 ## 📜 Licenza
 Distribuito sotto licenza MIT. Ispirato ad Alpha Arena e Rizzo AI Academy.

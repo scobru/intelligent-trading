@@ -13,15 +13,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
-# SynFutures services differ between perp and neutral: build both
-COPY agents/perp/synfutures-service/package*.json agents/perp/synfutures-service/tsconfig.json agents/perp/synfutures-service/
-RUN cd agents/perp/synfutures-service && npm install --include=dev
+# Neutral still shorts through the SynFutures service
 COPY agents/neutral/synfutures-service/package*.json agents/neutral/synfutures-service/tsconfig.json agents/neutral/synfutures-service/
 RUN cd agents/neutral/synfutures-service && npm install --include=dev
 COPY . .
 # one volume at /data, one subdir per agent (persistent_path() uses <agent>/data)
-RUN cd agents/perp/synfutures-service && npm run build \
-    && cd /app/agents/neutral/synfutures-service && npm run build \
+RUN cd agents/neutral/synfutures-service && npm run build \
     && cd /app \
     && find agents -name start.sh -exec dos2unix {} \; \
     && for a in coordinator perp yield neutral lp dca degen; do \

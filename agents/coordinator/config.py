@@ -65,7 +65,7 @@ AGENTS = {
         "color": "#3b82f6",  # Blu
         "icon": "📈",
         "type": "speculative_leverage",
-        "description": "Perpetual su SynFutures V3 (leva su BTC/ETH, Prophet & LLM)"
+        "description": "Perpetual su Veranta (leva su BTC/ETH, Prophet & LLM)"
     },
     "yield": {
         "id": "yield",
@@ -218,7 +218,7 @@ AGENT_MIN_VIABLE_CAPITAL = {
     "neutral": _f("MIN_VIABLE_NEUTRAL_USD", 150.0), # Spot 1x ($70) + Margine Gate ($35) + buffer
     "lp": _f("MIN_VIABLE_LP_USD", 50.0),            # Concentrated LP + recentering fees
     "yield": _f("MIN_VIABLE_YIELD_USD", 50.0),      # Lending ha senso solo sopra $50
-    "perp": _f("MIN_VIABLE_PERP_USD", 15.0),        # Con leva 5x copre il minimo nozionale di $70
+    "perp": _f("MIN_VIABLE_PERP_USD", 22.0),        # Con leva 5x copre il minimo nozionale di $100, piu' le fee
     "degen": _f("MIN_VIABLE_DEGEN_USD", 15.0),      # Minimo swap altcoin e slippage
     "dca": _f("MIN_VIABLE_DCA_USD", 10.0),          # Minimo acquisto ricorrente spot
 }
@@ -227,7 +227,7 @@ ENABLE_CAPITAL_PRUNING = _b("ENABLE_CAPITAL_PRUNING", True)
 
 # --- Small Capital Leverage Boost ---
 # Con un portafoglio piccolo quasi tutte le strategie finiscono sotto soglia e il capitale resta fermo in DCA.
-# Il Perp, grazie alla leva (MAX_LEVERAGE 5x sul bot), raggiunge il nozionale minimo SynFutures ($70) con ~$15:
+# Il Perp, grazie alla leva (MAX_LEVERAGE 5x sul bot), raggiunge il nozionale minimo Veranta ($100) con ~$22:
 # sotto SMALL_CAPITAL_THRESHOLD_USD gli si garantisce una quota minima per far lavorare il capitale.
 SMALL_CAPITAL_PERP_BOOST = _b("SMALL_CAPITAL_PERP_BOOST", True)
 SMALL_CAPITAL_THRESHOLD_USD = _f("SMALL_CAPITAL_THRESHOLD_USD", 300.0)
