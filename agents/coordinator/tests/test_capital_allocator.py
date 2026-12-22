@@ -222,3 +222,35 @@ def test_bear_panic_never_targets_degen_or_lp_even_with_ai_weights():
         "BEAR_PANIC", agents, dynamic_weights={"dca": 0.4, "degen": 0.3, "neutral": 0.2, "perp": 0.1, "lp": 0.0})
     assert plan["allocations"]["degen"]["target_pct"] == 0.0
     assert abs(sum(a["target_pct"] for a in plan["allocations"].values()) - 1.0) < 0.01
+
+
+def _bear_panic_small_status():
+    zero = {"equity_usd": 0.0, "balance_usd": 0.0, "positions_count": 0, "online": True}
+    return {
+        "dca": {"equity_usd": 91.06, "balance_usd": 5.0, "positions_count": 4, "online": True},
+        "perp": dict(zero), "degen": dict(zero), "neutral": dict(zero), "lp": dict(zero), "yield": dict(zero),
+    }
+
+
+def test_small_capital_boosts_perp_instead_of_pruning_it():
+    """$115 in BEAR_PANIC: Perp al 10% ($11.5) sarebbe sotto i $15, il boost lo porta ad almeno il 20% e lo finanzia."""
+    weights = {"dca": 0.6, "degen": 0.15, "neutral": 0.15, "perp": 0.10, "lp": 0.0, "yield": 0.0}
+    plan = CapitalAllocator().compute_allocation_plan("BEAR_PANIC", _bear_panic_small_status(), 23.64, weights)
+    perp = plan["allocations"]["perp"]
+    assert perp["target_pct"] >= 0.20
+    assert perp["target_usd"] >= config.AGENT_MIN_VIABLE_CAPITAL["perp"]
+    assert perp["target_pct"] <= config.SMALL_CAPITAL_PERP_MAX_WEIGHT
+    assert any(a["to_agent"] == "perp" for a in plan["actions"])
+    assert "PERP potenziato" in plan["pruned_notes"][0]
+    assert abs(sum(a["target_pct"] for a in plan["allocations"].values()) - 1.0) < 0.001
+
+
+def test_small_capital_boost_off_above_threshold_or_disabled():
+    weights = {"dca": 0.6, "degen": 0.15, "neutral": 0.15, "perp": 0.10, "lp": 0.0, "yield": 0.0}
+    alloc = CapitalAllocator()
+    w, note = alloc.apply_small_capital_perp_boost(weights, 1000.0)
+    assert note is None and w["perp"] == 0.10
+    status = _bear_panic_small_status()
+    status["perp"]["online"] = False
+    w, note = alloc.apply_small_capital_perp_boost(weights, 115.0, status)
+    assert note is None and w["perp"] == 0.10

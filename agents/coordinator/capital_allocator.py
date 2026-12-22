@@ -27,6 +27,52 @@ class CapitalAllocator:
         self.enable_pruning = getattr(config, "ENABLE_CAPITAL_PRUNING", True)
         self.enable_idle_sweep = getattr(config, "ENABLE_IDLE_CAPITAL_SWEEP", True)
         self.liquidate_zero_target = getattr(config, "ENABLE_ZERO_TARGET_LIQUIDATION", True)
+        self.small_cap_perp_boost = getattr(config, "SMALL_CAPITAL_PERP_BOOST", True)
+        self.small_cap_threshold = getattr(config, "SMALL_CAPITAL_THRESHOLD_USD", 300.0)
+        self.small_cap_perp_min_w = getattr(config, "SMALL_CAPITAL_PERP_MIN_WEIGHT", 0.20)
+        self.small_cap_perp_max_w = getattr(config, "SMALL_CAPITAL_PERP_MAX_WEIGHT", 0.40)
+
+    def apply_small_capital_perp_boost(
+        self,
+        base_weights: Dict[str, float],
+        total_net_worth: float,
+        agents_status: Optional[Dict[str, Dict[str, Any]]] = None
+    ) -> Tuple[Dict[str, float], Optional[str]]:
+        """
+        Con capitale piccolo il Perp e' l'unica strategia che, grazie alla leva, raggiunge il nozionale minimo
+        con pochi dollari: gli garantisce una quota minima (almeno la soglia operativa) prelevandola
+        proporzionalmente dalle altre strategie, invece di lasciarlo potare e tenere tutto fermo in DCA.
+        """
+        weights = {k: float(v) for k, v in base_weights.items()}
+        if (not self.small_cap_perp_boost or "perp" not in weights
+                or total_net_worth <= 0 or total_net_worth >= self.small_cap_threshold):
+            return weights, None
+        st = (agents_status or {}).get("perp", {})
+        if st and st.get("online") is False:
+            return weights, None
+
+        min_cap = self.min_viable_caps.get("perp", 0.0)
+        min_w = min_cap / total_net_worth
+        if min_w > self.small_cap_perp_max_w:
+            return weights, None  # Il minimo operativo supera il tetto di rischio: decide il pruning standard
+        old_w = weights["perp"]
+        target_w = max(old_w, min(self.small_cap_perp_max_w, max(self.small_cap_perp_min_w, min_w)))
+        if target_w <= old_w:
+            return weights, None
+
+        others_sum = sum(w for aid, w in weights.items() if aid != "perp" and w > 0)
+        if others_sum > 0:
+            scale = max(0.0, (1.0 - target_w)) / others_sum
+            for aid in weights:
+                if aid != "perp":
+                    weights[aid] = weights[aid] * scale
+        weights["perp"] = target_w
+        note = (
+            f"PERP potenziato {old_w * 100:.0f}% -> {target_w * 100:.0f}% (capitale ${total_net_worth:.2f} "
+            f"< ${self.small_cap_threshold:.0f}): la leva rende operativo il capitale ridotto"
+        )
+        logger.info("   [SMALL CAPITAL BOOST] %s", note)
+        return weights, note
 
     def adjust_weights_for_viability(
         self,
@@ -168,7 +214,10 @@ class CapitalAllocator:
             }
 
         # Applica il filtro di sostenibilità operativa / pruning del capitale (con awareness dello stato attivo)
-        weights, pruned_notes = self.adjust_weights_for_viability(raw_weights, total_net_worth, agents_status=agents_status)
+        boosted_weights, boost_note = self.apply_small_capital_perp_boost(raw_weights, total_net_worth, agents_status)
+        weights, pruned_notes = self.adjust_weights_for_viability(boosted_weights, total_net_worth, agents_status=agents_status)
+        if boost_note:
+            pruned_notes.insert(0, boost_note)
 
         allocations = {}
         overweight = []
