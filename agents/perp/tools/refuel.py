@@ -94,7 +94,7 @@ def run_refuel_cli(client: BaseClient = None, args: list = None):
             sys.exit(1)
 
     if not client.address:
-        print("❌ Nessun indirizzo wallet configurato (imposta SYNFUTURES_WALLET o WALLET_ADDRESS nel .env oppure passa --address 0x...)")
+        print("❌ Nessun indirizzo wallet configurato (imposta WALLET_ADDRESS nel .env oppure passa --address 0x...)")
         sys.exit(1)
 
     info = get_wallet_balances(client)

@@ -30,6 +30,9 @@ Rules:
 - Before opening a new position, check Current Positions to see if you already have a position on that coin
 - You can only close positions that you currently hold (check Current Positions for side: "LONG" or "SHORT")
 - leverage is typically 1-10x; only use high leverage (>5x) if you're very confident
+- Positions are leveraged loans on Aave: only ONE position in total can be open at a time, so close the current one before opening another
+- If the portfolio data has "tradable_sides", only open the sides listed there for each coin; if the side you want is missing, output "hold"
+- The executor caps leverage at about 2x for longs and 1x for shorts
 - Only choose symbols you have price data for
 - Pay a lot of attention to the fees don't open close frequently.
 - Be very careful when you see that in the previous 15 minutes you have taken the stop loss on a position.

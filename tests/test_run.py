@@ -41,11 +41,17 @@ def test_build_env_isolates_wallets_and_state():
     assert coord["SQLITE_DB_PATH"].replace("\\", "/").endswith("agents/coordinator/data/coordinator.db")
 
 
-def test_synfutures_ports_do_not_collide():
-    perp = run.build_env("perp", {}, ["perp", "neutral"])
+def test_synfutures_service_only_for_neutral():
     neutral = run.build_env("neutral", {}, ["perp", "neutral"])
-    assert perp["SYNFUTURES_PORT"] != neutral["SYNFUTURES_PORT"]
     assert neutral["SYNFUTURES_SERVICE_URL"].endswith(neutral["SYNFUTURES_PORT"])
+    assert "SYNFUTURES_PORT" not in run.build_env("perp", {}, ["perp", "neutral"])
+
+
+def test_live_perp_needs_its_private_key():
+    base = {"AGENT_PERP_WALLET_ADDRESS": "0x1", "OPENROUTER_API_KEY": "k"}
+    assert run.missing_settings("perp", run.build_env("perp", base, ["perp"])) == ["AGENT_PERP_PRIVATE_KEY"]
+    base["AGENT_PERP_PRIVATE_KEY"] = "k"
+    assert run.missing_settings("perp", run.build_env("perp", base, ["perp"])) == []
 
 
 def test_missing_settings():

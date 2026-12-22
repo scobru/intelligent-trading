@@ -1,5 +1,5 @@
 """
-Dashboard web dell'agente SynFutures: valore del conto, posizioni in leva,
+Dashboard web dell'agente Aave V3: valore del conto, posizioni in leva,
 dati decisionali dell'AI (sentiment, Prophet, notizie, indicatori),
 storico delle operazioni ed errori. In paper trading mostra anche il
 pannello del conto virtuale.
@@ -87,12 +87,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <img src="/static/icon.svg" alt="">
     <div>
       <h1>Intelligent Trading Agent <span class="badge b-no" id="mode">…</span></h1>
-      <p class="tagline">Perpetual SynFutures V3 su Base • OpenRouter • SQLite</p>
+      <p class="tagline">Long/short Aave V3 su Base • OpenRouter • SQLite</p>
     </div>
   </div>
   <div class="header-actions">
     <span class="updated" id="updated"></span>
-    <button class="btn" id="deposit-btn" onclick="depositGate()" style="background: rgba(34, 197, 94, 0.15); border: 1px solid rgba(34, 197, 94, 0.4); color: #22c55e;">📥 Deposita su Gate</button>
     <button class="btn" id="reset-stats" style="background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.4); color: var(--warn);">🗑️ Reset Statistiche</button>
     <button class="btn" id="run">⚡ Esegui ciclo ora</button>
   </div>
@@ -133,7 +132,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
 <div class="grid-2">
   <section class="card">
-    <div class="card-head"><h2>📊 Posizioni aperte</h2><small id="pos-note">SynFutures V3</small></div>
+    <div class="card-head"><h2>📊 Posizioni aperte</h2><small id="pos-note">Aave V3</small></div>
     <div class="table-wrap"><table>
       <thead><tr><th>Simbolo</th><th>Lato</th><th>Quantità</th><th>Ingresso</th><th>Mark</th><th>Leva</th><th>Margine</th><th>P&amp;L</th></tr></thead>
       <tbody id="positions"></tbody>
@@ -195,7 +194,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   </table></div>
 </section>
 
-<footer class="footer">Intelligent Trading Agent • SynFutures V3 (Base) &amp; OpenRouter • CapRover &amp; Docker</footer>
+<footer class="footer">Intelligent Trading Agent • Aave V3 (Base) &amp; OpenRouter • CapRover &amp; Docker</footer>
 
 <script>
 const { $, esc, usd, signedUsd, signedPct, pct, price, cls, time, empty, sideBadge } = ITA;
@@ -243,7 +242,7 @@ function renderKpi(d) {
 }
 
 function renderPositions(pos) {
-  $('pos-note').textContent = data.meta?.mode === 'paper' ? 'conto virtuale' : 'SynFutures V3';
+  $('pos-note').textContent = data.meta?.mode === 'paper' ? 'conto virtuale' : 'Aave V3';
   $('positions').innerHTML = pos.map(p => `<tr>
     <td><b>${esc(p.symbol)}</b></td><td>${sideBadge(p.side)}</td><td class="num">${esc(p.size)}</td>
     <td class="num">${price(p.entry_price)}</td><td class="num">${price(p.mark_price)}</td>
@@ -319,44 +318,6 @@ document.querySelectorAll('#symbol-pills .pill').forEach(b => b.addEventListener
   document.querySelectorAll('#symbol-pills .pill').forEach(x => x.classList.toggle('active', x === b));
   tvSymbol = b.dataset.symbol; initTradingView();
 }));
-async function depositGate() {
-  if (!confirm('Vuoi depositare tutti gli USDC disponibili nel wallet sul contratto Gate di SynFutures?')) return;
-  let token = '';
-  try { token = localStorage.getItem('runToken') || ''; } catch (e) {}
-  if (!token) {
-    token = prompt('Token di autorizzazione (DASHBOARD_RUN_TOKEN):') || '';
-    if (!token) return;
-  }
-  const btn = $('deposit-btn');
-  const prevText = btn ? btn.textContent : '';
-  if (btn) { btn.disabled = true; btn.textContent = '⏳ Deposito in corso...'; }
-  try {
-    const r = await fetch('/api/deposit_gate', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Run-Token': token
-      },
-      body: JSON.stringify({ amount: 0 })
-    });
-    const res = await r.json().catch(() => ({}));
-    if (r.ok && res.status === 'success') {
-      try { localStorage.setItem('runToken', token); } catch (e) {}
-      alert('Deposito sul Gate completato con successo!');
-      setTimeout(load, 2000);
-    } else if (r.status === 403) {
-      try { localStorage.removeItem('runToken'); } catch (e) {}
-      alert('Errore autorizzazione: ' + (res.message || 'Token non valido o DASHBOARD_RUN_TOKEN non configurato.'));
-    } else {
-      alert('Errore deposito Gate: ' + (res.message || res.error || r.statusText || 'Errore sconosciuto'));
-    }
-  } catch(e) {
-    alert('Errore chiamata: ' + e);
-  } finally {
-    if (btn) { btn.disabled = false; btn.textContent = prevText; }
-  }
-}
-
 ITA.setupRun(load);
 load();
 setInterval(load, 15000);
@@ -462,8 +423,7 @@ def get_db_data():
                     "eth": payload.get("wallet_eth_balance"),
                     "min_eth": GAS_MIN_ETH,
                     "warn_eth": GAS_WARN_ETH,
-                    "extra": [["USDC nel wallet", f"${float(payload.get('wallet_usdc_balance') or 0):,.2f}"],
-                              ["Collaterale Gate", f"${float(payload.get('balance_usd') or 0):,.2f}"]],
+                    "extra": [["USDC nel wallet", f"${float(payload.get('wallet_usdc_balance') or 0):,.2f}"]],
                 }
             snapshot_id = snap["id"]
 
@@ -694,7 +654,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
-        if path not in ("/api/run", "/api/pause", "/api/resume", "/api/release_funds", "/api/withdraw_gate", "/api/deposit_gate", "/api/reset_stats"):
+        if path not in ("/api/run", "/api/pause", "/api/resume", "/api/release_funds", "/api/withdraw_gate", "/api/reset_stats"):
             self.send_response(404)
             self.end_headers()
             return
@@ -739,33 +699,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
             except Exception:
                 pass
             try:
-                from synfutures_trader import SynFuturesTrader
-                trader = SynFuturesTrader()
+                from aave_trader import AaveTrader
+                trader = AaveTrader()
                 res = trader.release_funds(target_usdc=target_amount)
                 self._json(200, res)
-            except Exception as exc:
-                self._json(500, {"status": "error", "message": str(exc)})
-            return
-
-        if path == "/api/deposit_gate":
-            amount = 0.0
-            try:
-                clen = int(self.headers.get("Content-Length", 0))
-                if clen > 0:
-                    body = json.loads(self.rfile.read(clen).decode("utf-8"))
-                    amount = float(body.get("amount", 0.0) or body.get("amount_usd", 0.0))
-            except Exception:
-                pass
-            try:
-                from synfutures_trader import SynFuturesTrader
-                trader = SynFuturesTrader()
-                if amount <= 0 and trader.client:
-                    amount = float(trader.client.balance_of_float(config.USDC) or 0.0)
-                if amount <= 0:
-                    self._json(400, {"status": "error", "message": "Nessun USDC disponibile nel wallet da depositare (saldo: 0.00 USDC)."})
-                    return
-                res = trader.deposit_usdc(amount)
-                self._json(200, {"status": "success", "result": res, "amount": amount})
             except Exception as exc:
                 self._json(500, {"status": "error", "message": str(exc)})
             return

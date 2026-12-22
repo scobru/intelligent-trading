@@ -18,7 +18,7 @@ AGENTS_DIR = ROOT / "agents"
 
 # Dashboard ports match the coordinator's AGENT_<ID>_URL defaults.
 PORTS = {"coordinator": 3000, "perp": 3001, "yield": 3002, "neutral": 3003, "lp": 3004, "dca": 3005, "degen": 3006}
-SYNFUTURES_PORTS = {"perp": 3101, "neutral": 3102}
+SYNFUTURES_PORTS = {"neutral": 3102}
 INITIAL_PAPER_ALLOCS = {"yield": 3500, "dca": 2500, "neutral": 1500, "lp": 1500, "perp": 700, "degen": 300}
 
 # Never inherited from the global env: each agent must get its own via AGENT_<ID>_<VAR>,
@@ -82,6 +82,9 @@ def missing_settings(agent, env):
     if not (env.get("PRIVATE_KEY") or env.get("WALLET_ADDRESS") or env.get("SYNFUTURES_WALLET")):
         p = f"AGENT_{agent.upper()}_"
         missing.append(f"{p}WALLET_ADDRESS or {p}PRIVATE_KEY")
+    if agent == "perp" and env.get("PAPER_TRADING", "").lower() != "true" and not (
+            env.get("PRIVATE_KEY") or env.get("SYNFUTURES_PRIVATE_KEY")):
+        missing.append("AGENT_PERP_PRIVATE_KEY")
     if not env.get("OPENROUTER_API_KEY"):
         missing.append("OPENROUTER_API_KEY")
     return missing

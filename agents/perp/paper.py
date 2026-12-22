@@ -2,18 +2,18 @@
 Paper trading: conto perpetual virtuale, prezzi veri.
 
 Serve per vedere come si comporterebbe l'agente senza mettere capitale su
-SynFutures. Gli ordini *vengono eseguiti* contro un collaterale finto: si
+Aave. Gli ordini *vengono eseguiti* contro un collaterale finto: si
 aprono e chiudono posizioni in leva, maturano P&L, scattano stop loss e
 liquidazioni, e la dashboard mostra il conto evolvere ciclo dopo ciclo.
 
 Quello che resta reale: prezzi di mercato (CCXT, come gli indicatori),
-decisioni del modello, dimensionamento e nozionale minimo dell'ordine.
-Quello che e' simulato: il collaterale sul Gate, il riempimento a mercato
-(al prezzo corrente +/- lo slippage), le fee di trading. Non si simulano
-funding rate ne' il prezzo mark dell'oracolo di SynFutures.
+decisioni del modello, dimensionamento e tetto alla leva dell'ordine.
+Quello che e' simulato: il collaterale, il riempimento a mercato
+(al prezzo corrente +/- lo slippage), le fee di swap. Non si simulano
+gli interessi di Aave ne' le sospensioni dei mercati: qui gli short si
+aprono anche quando Aave non li permette.
 
-Si attiva con PAPER_TRADING=true: non servono wallet, chiave privata ne'
-il microservizio synfutures-service.
+Si attiva con PAPER_TRADING=true: non servono wallet ne' chiavi.
 """
 
 import json
@@ -24,7 +24,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from dotenv import load_dotenv
 
-from synfutures_trader import SynFuturesTrader
+from aave_trader import AaveTrader, max_leverage
 
 load_dotenv()
 
@@ -44,12 +44,13 @@ def _f(name: str, default: float) -> float:
 
 PAPER_TRADING = _b("PAPER_TRADING", False)
 PAPER_START_USDC = _f("PAPER_START_USDC", 1000.0)
-# Fee taker per lato (SynFutures V3 ~ 5 bps) e slippage del riempimento simulato
+# Fee per lato (pool Uniswap allo 0,05%) e slippage del riempimento simulato
 PAPER_FEE_BPS = _f("PAPER_FEE_BPS", 5.0)
 PAPER_SLIPPAGE_BPS = _f("PAPER_SLIPPAGE_BPS", 10.0)
 # Sotto questa quota del margine iniziale la posizione viene liquidata
 PAPER_MAINTENANCE_MARGIN = _f("PAPER_MAINTENANCE_MARGIN", 0.05)
-MIN_NOTIONAL_USD = 70.0
+# Parametri Aave tipici di WETH/cbBTC (long) e USDC (short), solo per il tetto alla leva
+PAPER_LTV_LT = {"long": (0.80, 0.83), "short": (0.75, 0.78)}
 
 # Stesso volume persistente del database, cosi' il conto sopravvive ai deploy
 from db_utils import SQLITE_DB_PATH  # noqa: E402
@@ -263,26 +264,22 @@ class PaperPerpAccount:
 # ----------------------------------------------------------------------
 #                    TRADER PAPER (stessa interfaccia)
 # ----------------------------------------------------------------------
-class PaperSynFuturesTrader(SynFuturesTrader):
+class PaperAaveTrader(AaveTrader):
     """
-    Drop-in di SynFuturesTrader: stessi metodi e stesso schema di risposta,
-    ma esegue sul conto virtuale. Nessuna chiamata al microservizio.
+    Drop-in di AaveTrader: stessi metodi e stesso schema di risposta,
+    ma esegue sul conto virtuale. Nessuna chiamata ad Aave.
     """
 
     def __init__(self, account: PaperPerpAccount = None,
                  price_fn: Callable[[str], Optional[float]] = None):
-        # niente super().__init__: non serve (ne' esiste) il servizio Node
+        # niente super().__init__: non serve il wallet
         self.account = account or PaperPerpAccount()
         self.price_fn = price_fn or fetch_price
         self.account_address = "paper"
-        self._markets: Dict[str, str] = {}
         self.last_events: List[Dict[str, Any]] = []
 
-    def get_tradable_markets(self) -> Dict[str, str]:
-        return {}  # in paper i prezzi arrivano da Binance/Kraken: nessun filtro
-
     def filter_tradable(self, tickers: List[str]) -> List[str]:
-        return list(tickers)
+        return list(tickers)  # in paper i prezzi arrivano da Binance/Kraken: nessun filtro
 
     def _prices(self, coins) -> Dict[str, float]:
         prices = {}
@@ -329,7 +326,7 @@ class PaperSynFuturesTrader(SynFuturesTrader):
     def execute_signal(self, order_json: Dict[str, Any]) -> Dict[str, Any]:
         self._validate_order_input(order_json)
         op = order_json["operation"]
-        coin = self.denormalize_symbol(self.normalize_symbol(order_json["symbol"]))
+        coin = self.coin_of(order_json["symbol"])
 
         if op == "hold":
             return {"status": "hold", "message": f"No action taken for {coin}."}
@@ -351,14 +348,8 @@ class PaperSynFuturesTrader(SynFuturesTrader):
         if balance_usd <= 0:
             return {"status": "rejected", "message": "Collaterale virtuale esaurito."}
 
-        margin = balance_usd * portion
-        if margin <= 0:
-            margin = min(balance_usd, 25.0)
-        if margin * leverage < MIN_NOTIONAL_USD:
-            if margin * 10 >= MIN_NOTIONAL_USD:
-                leverage = min(10.0, round(MIN_NOTIONAL_USD / margin, 1))
-            else:
-                margin = min(balance_usd, MIN_NOTIONAL_USD / leverage)
+        margin = min(balance_usd, balance_usd * portion if portion > 0 else 25.0)
+        leverage = min(max(1.0, leverage), max_leverage(order_json["direction"], *PAPER_LTV_LT[order_json["direction"]]))
 
         res = self.account.open(coin, order_json["direction"], margin, leverage, price, stop_loss_percent)
         res.update(status="paper", stop_loss_percent=stop_loss_percent,

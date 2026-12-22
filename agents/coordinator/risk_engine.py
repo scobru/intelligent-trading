@@ -67,7 +67,7 @@ class RiskEngine:
                 net_long_usd += eq
 
             elif agent_id == "perp":
-                # Posizioni perpetual su SynFutures: direzionali Long o Short
+                # Posizioni a leva su Aave: direzionali Long o Short
                 for p in pos_list:
                     if not isinstance(p, dict):
                         continue

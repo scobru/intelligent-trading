@@ -220,3 +220,4 @@ dist/
 graphify-out/
 
 position_meta.json
+aave_position.*
