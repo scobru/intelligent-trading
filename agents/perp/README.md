@@ -1,6 +1,6 @@
 <img src="static/icon.svg" alt="" width="88" height="88" align="left">
 
-# Intelligent Trading Agent (Veranta & OpenRouter)
+# Intelligent Trading Agent (Aave V3 & OpenRouter)
 
 <br clear="left">
 
@@ -10,13 +10,13 @@
 
 **Intelligent Trading Agent** is a quantitative, AI-driven trading agent based
 on the structure of [rizzo-trading-agent](https://github.com/Rizzo-AI-Academy/rizzo-trading-agent),
-adapted to trade on the decentralized perpetual DEX **Veranta** (on
+adapted to go long and short with leveraged loans on **Aave V3** (on
 **Base**) and powered by LLMs available through **OpenRouter**
 (`openrouter/free`).
 
 The agent analyzes intraday market data (15m), technical indicators,
 sentiment, news and time-series forecasts to build and automatically place
-leveraged orders on major crypto assets (`BTC`, `ETH`).
+leveraged positions on major crypto assets (`BTC`, `ETH`).
 
 It is part of the [Intelligent Trading](https://github.com/scobru/intelligent-trading)
 suite of agents for Base.
@@ -25,9 +25,9 @@ suite of agents for Base.
 
 ## 🌟 Main features
 
-- 🔄 **Veranta integration (formerly Avantis, on Base)**: LONG/SHORT perpetual
-  orders through the official `veranta-sdk`, signed locally with a delegated API
-  key and relayed without gas. The stop loss is registered on-chain with the order.
+- 🔄 **Aave V3 loops on Base**: only the bot's wallet is needed. Long = supply
+  cbBTC/WETH, borrow USDC, buy more; short = supply USDC, borrow the coin, sell
+  it. Swaps go through Uniswap V3. One position at a time, about 2x long and 1x short.
 - 🧠 **OpenRouter decision engine (`openrouter/free`)**: trading signals
   generated as structured, validated JSON, keeping API costs down with
   OpenRouter's free router.
@@ -50,8 +50,9 @@ suite of agents for Base.
 
 ```
 intelligent-trading-agent/
-├── main.py                   # Main script: data pipeline -> OpenRouter -> Veranta execution
-├── veranta_trader.py         # Veranta trading adapter (replaces HyperLiquidTrader)
+├── main.py                   # Main script: data pipeline -> OpenRouter -> Aave V3 execution
+├── aave_trader.py            # Leveraged long/short on Aave V3 (replaces HyperLiquidTrader)
+├── watchdog.py               # Stop loss and health factor check every 60 seconds
 ├── paper.py                  # Virtual perpetual account for paper trading
 ├── dashboard.py              # Web dashboard (styles in static/dashboard.css|js)
 ├── dashboard_auth.py         # Token check for the dashboard commands
@@ -83,12 +84,9 @@ Install the Python dependencies:
 pip install -r requirements.txt
 ```
 
-### 3. Veranta API key
-1. Open <https://delegate.veranta.xyz/>, connect the **bot's wallet** and create an API key.
-2. Approve USDC when asked.
-3. Set the key as `VERANTA_PRIVATE_KEY` (`AGENT_PERP_VERANTA_PRIVATE_KEY` in the monorepo).
-
-The key can trade for the wallet but cannot move its funds. When it expires, create a new one.
+### 3. Wallet
+Send USDC and a little ETH for gas (at least `GAS_MIN_ETH`, 0.0005) on Base to a wallet
+used only by this bot. There is nothing to sign up for or approve by hand.
 
 ### 4. Environment variables
 Copy `.env.example` to `.env` and fill in your keys:
@@ -98,8 +96,7 @@ cp .env.example .env
 Required variables:
 - `OPENROUTER_API_KEY`: your API key from [openrouter.ai](https://openrouter.ai/)
 - `WALLET_ADDRESS`: your wallet address (Base chain)
-- `PRIVATE_KEY`: wallet key, used for the ETH -> USDC refuel and to withdraw leftovers from SynFutures
-- `VERANTA_PRIVATE_KEY`: Veranta API key (see step 3)
+- `PRIVATE_KEY`: wallet key, signs supplies, borrows and swaps (required when live)
 - `SQLITE_DB_PATH`: local SQLite database path (optional, default: `trading_agent.db`)
 - `CMC_PRO_API_KEY`: optional (the bot uses the 100% free Alternative.me API by default)
 
@@ -127,7 +124,7 @@ The project is preconfigured for instant deployment on **CapRover** or any
 ### Included configuration files
 - **`captain-definition`**: standard CapRover file (`schemaVersion: 2` pointing to the `Dockerfile`).
 - **`Dockerfile`**: Python 3.11 image.
-- **`start.sh`**: starts the dashboard and runs `main.py` at regular intervals
+- **`start.sh`**: starts the dashboard and the stop loss watchdog, and runs `main.py` at regular intervals
   (default: every 900 seconds / 15 minutes).
 - **`docker-compose.yml`**: for quick local runs or tests.
 
@@ -138,7 +135,6 @@ The project is preconfigured for instant deployment on **CapRover** or any
      - `OPENROUTER_API_KEY`
      - `WALLET_ADDRESS`
      - `PRIVATE_KEY`
-     - `VERANTA_PRIVATE_KEY`
      - `INTERVAL_SECONDS=900` (trading interval, 15 minutes)
      - `SQLITE_DB_PATH=/app/data/trading_agent.db`
    - Configure a persistent volume to keep the database:
@@ -164,30 +160,32 @@ docker compose logs -f
 ## 🛡️ Risk management
 - Every operation includes a dynamic margin calculation based on the share of
   capital allocated (`target_portion_of_balance`).
-- Automatic check of the minimum notional (read live from Veranta, usually $100)
-  before sending: with 5x leverage it takes at least $20 of USDC.
-- Existing pairs only: every cycle the tickers in `TRADING_TICKERS` (default
-  `BTC,ETH`) are matched against the Veranta perpetual instruments
-  missing ones are excluded from analysis, prompt and orders,
-  and a signal on an unlisted pair becomes `hold`/`rejected` instead of an
-  error.
-- On-chain stop loss, set together with every order; local tracking through `utils.py` and `account_status_old.json`.
+- Minimum capital per position: `MIN_MARGIN_USD` ($10).
+- Leverage is capped so that the Aave health factor at entry is `AAVE_TARGET_HF`
+  (1.5); LTV and liquidation threshold are read on-chain.
+- Every cycle the bot checks on-chain which sides are open. **Shorts need USDC as
+  collateral: while Aave keeps its LTV at 0 they are rejected**, and they come back
+  by themselves when it is restored.
+- Stop loss and health factor (`AAVE_MIN_HF`, 1.15) are checked by `watchdog.py`
+  every `WATCHDOG_INTERVAL_SECONDS` (60). They are **not on-chain orders**: if the
+  container is down, nothing closes the position except Aave's liquidation.
+- If opening stops halfway, the bot repays and goes back to USDC.
 
 ---
 
 ## 📝 Paper trading
 
-With `PAPER_TRADING=true` the agent trades on a **virtual perpetual account**
+With `PAPER_TRADING=true` the agent trades on a **virtual leveraged account**
 (`PAPER_START_USDC`, default $1000) with **real market prices**: orders are
 actually executed against the fake collateral, so you can watch P&L, stop
-losses and liquidations work without capital on Veranta.
+losses and liquidations work without real capital.
 
 | Real | Simulated |
 |-------|----------|
-| prices (Binance, Kraken fallback), model decisions, sizing and minimum notional | collateral, fills (± `PAPER_SLIPPAGE_BPS`), fees (`PAPER_FEE_BPS`), stop losses and liquidations checked every cycle |
+| prices (Binance, Kraken fallback), model decisions, sizing and leverage cap | collateral, fills (± `PAPER_SLIPPAGE_BPS`), fees (`PAPER_FEE_BPS`), stop losses and liquidations checked every cycle |
 
-In paper mode you need no wallet or keys. Veranta funding rates and
-oracle price are not simulated. The state lives in `paper_account.json` next to
+In paper mode you need no wallet or keys. Aave interest and
+market suspensions are not simulated: paper shorts open even while Aave rejects them. The state lives in `paper_account.json` next to
 the database (on the persistent volume): delete it to start from scratch.
 
 ---
@@ -259,9 +257,9 @@ invest.
   exposing the dashboard to the Internet.
 - **Laws and taxes.** You are responsible for complying with the rules and tax
   obligations of your country.
-- **Perp orders.** Here `DRY_RUN` only blocks on-chain swaps (refuel): Veranta
-  orders go out as soon as the API key is set. To try it out use `PAPER_TRADING=true` (the `.env.example` starts that
-  way). With leverage, losses can quickly exceed the margin.
+- **Leverage.** `DRY_RUN=true` signs nothing; to see positions evolve use
+  `PAPER_TRADING=true` (the `.env.example` starts that way). With leverage, losses
+  grow faster than the price move and Aave can liquidate the collateral.
 
 ## 📜 License
 Released under the MIT license. Inspired by Alpha Arena and Rizzo AI Academy.

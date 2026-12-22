@@ -1,5 +1,5 @@
 """
-Dashboard web dell'agente Veranta: valore del conto, posizioni in leva,
+Dashboard web dell'agente Aave V3: valore del conto, posizioni in leva,
 dati decisionali dell'AI (sentiment, Prophet, notizie, indicatori),
 storico delle operazioni ed errori. In paper trading mostra anche il
 pannello del conto virtuale.
@@ -87,7 +87,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <img src="/static/icon.svg" alt="">
     <div>
       <h1>Intelligent Trading Agent <span class="badge b-no" id="mode">…</span></h1>
-      <p class="tagline">Perpetual Veranta su Base • OpenRouter • SQLite</p>
+      <p class="tagline">Long/short Aave V3 su Base • OpenRouter • SQLite</p>
     </div>
   </div>
   <div class="header-actions">
@@ -132,7 +132,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
 <div class="grid-2">
   <section class="card">
-    <div class="card-head"><h2>📊 Posizioni aperte</h2><small id="pos-note">Veranta</small></div>
+    <div class="card-head"><h2>📊 Posizioni aperte</h2><small id="pos-note">Aave V3</small></div>
     <div class="table-wrap"><table>
       <thead><tr><th>Simbolo</th><th>Lato</th><th>Quantità</th><th>Ingresso</th><th>Mark</th><th>Leva</th><th>Margine</th><th>P&amp;L</th></tr></thead>
       <tbody id="positions"></tbody>
@@ -194,7 +194,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   </table></div>
 </section>
 
-<footer class="footer">Intelligent Trading Agent • Veranta (Base) &amp; OpenRouter • CapRover &amp; Docker</footer>
+<footer class="footer">Intelligent Trading Agent • Aave V3 (Base) &amp; OpenRouter • CapRover &amp; Docker</footer>
 
 <script>
 const { $, esc, usd, signedUsd, signedPct, pct, price, cls, time, empty, sideBadge } = ITA;
@@ -242,7 +242,7 @@ function renderKpi(d) {
 }
 
 function renderPositions(pos) {
-  $('pos-note').textContent = data.meta?.mode === 'paper' ? 'conto virtuale' : 'Veranta';
+  $('pos-note').textContent = data.meta?.mode === 'paper' ? 'conto virtuale' : 'Aave V3';
   $('positions').innerHTML = pos.map(p => `<tr>
     <td><b>${esc(p.symbol)}</b></td><td>${sideBadge(p.side)}</td><td class="num">${esc(p.size)}</td>
     <td class="num">${price(p.entry_price)}</td><td class="num">${price(p.mark_price)}</td>
@@ -423,8 +423,7 @@ def get_db_data():
                     "eth": payload.get("wallet_eth_balance"),
                     "min_eth": GAS_MIN_ETH,
                     "warn_eth": GAS_WARN_ETH,
-                    "extra": [["USDC nel wallet", f"${float(payload.get('wallet_usdc_balance') or 0):,.2f}"],
-                              ["Residuo su SynFutures", f"${float(payload.get('synfutures_gate_usdc') or 0):,.2f}"]],
+                    "extra": [["USDC nel wallet", f"${float(payload.get('wallet_usdc_balance') or 0):,.2f}"]],
                 }
             snapshot_id = snap["id"]
 
@@ -700,8 +699,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             except Exception:
                 pass
             try:
-                from veranta_trader import VerantaTrader
-                trader = VerantaTrader()
+                from aave_trader import AaveTrader
+                trader = AaveTrader()
                 res = trader.release_funds(target_usdc=target_amount)
                 self._json(200, res)
             except Exception as exc:

@@ -24,7 +24,6 @@ class TestRefuel(unittest.TestCase):
         self.assertEqual(config.CHAIN_ID, 8453)
         self.assertTrue(config.USDC.startswith("0x"))
         self.assertTrue(config.WETH.startswith("0x"))
-        self.assertTrue(config.SYNFUTURES_GATE.startswith("0x"))
         self.assertTrue(config.AUTO_SWAP_ETH_TO_USDC)
 
     def test_get_wallet_balances_needs_refuel(self):

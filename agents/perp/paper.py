@@ -2,15 +2,16 @@
 Paper trading: conto perpetual virtuale, prezzi veri.
 
 Serve per vedere come si comporterebbe l'agente senza mettere capitale su
-Veranta. Gli ordini *vengono eseguiti* contro un collaterale finto: si
+Aave. Gli ordini *vengono eseguiti* contro un collaterale finto: si
 aprono e chiudono posizioni in leva, maturano P&L, scattano stop loss e
 liquidazioni, e la dashboard mostra il conto evolvere ciclo dopo ciclo.
 
 Quello che resta reale: prezzi di mercato (CCXT, come gli indicatori),
-decisioni del modello, dimensionamento e nozionale minimo dell'ordine.
+decisioni del modello, dimensionamento e tetto alla leva dell'ordine.
 Quello che e' simulato: il collaterale, il riempimento a mercato
-(al prezzo corrente +/- lo slippage), le fee di trading. Non si simulano
-funding rate ne' il prezzo mark dell'oracolo di Veranta.
+(al prezzo corrente +/- lo slippage), le fee di swap. Non si simulano
+gli interessi di Aave ne' le sospensioni dei mercati: qui gli short si
+aprono anche quando Aave non li permette.
 
 Si attiva con PAPER_TRADING=true: non servono wallet ne' chiavi.
 """
@@ -23,7 +24,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from dotenv import load_dotenv
 
-from veranta_trader import VerantaTrader
+from aave_trader import AaveTrader, max_leverage
 
 load_dotenv()
 
@@ -43,12 +44,13 @@ def _f(name: str, default: float) -> float:
 
 PAPER_TRADING = _b("PAPER_TRADING", False)
 PAPER_START_USDC = _f("PAPER_START_USDC", 1000.0)
-# Fee taker per lato (Veranta: 4.5 bps taker) e slippage del riempimento simulato
+# Fee per lato (pool Uniswap allo 0,05%) e slippage del riempimento simulato
 PAPER_FEE_BPS = _f("PAPER_FEE_BPS", 5.0)
 PAPER_SLIPPAGE_BPS = _f("PAPER_SLIPPAGE_BPS", 10.0)
 # Sotto questa quota del margine iniziale la posizione viene liquidata
 PAPER_MAINTENANCE_MARGIN = _f("PAPER_MAINTENANCE_MARGIN", 0.05)
-MIN_NOTIONAL_USD = 100.0  # minimo Veranta sulla maggior parte delle coppie
+# Parametri Aave tipici di WETH/cbBTC (long) e USDC (short), solo per il tetto alla leva
+PAPER_LTV_LT = {"long": (0.80, 0.83), "short": (0.75, 0.78)}
 
 # Stesso volume persistente del database, cosi' il conto sopravvive ai deploy
 from db_utils import SQLITE_DB_PATH  # noqa: E402
@@ -262,15 +264,15 @@ class PaperPerpAccount:
 # ----------------------------------------------------------------------
 #                    TRADER PAPER (stessa interfaccia)
 # ----------------------------------------------------------------------
-class PaperVerantaTrader(VerantaTrader):
+class PaperAaveTrader(AaveTrader):
     """
-    Drop-in di VerantaTrader: stessi metodi e stesso schema di risposta,
-    ma esegue sul conto virtuale. Nessuna chiamata a Veranta.
+    Drop-in di AaveTrader: stessi metodi e stesso schema di risposta,
+    ma esegue sul conto virtuale. Nessuna chiamata ad Aave.
     """
 
     def __init__(self, account: PaperPerpAccount = None,
                  price_fn: Callable[[str], Optional[float]] = None):
-        # niente super().__init__: non servono wallet ne' API di Veranta
+        # niente super().__init__: non serve il wallet
         self.account = account or PaperPerpAccount()
         self.price_fn = price_fn or fetch_price
         self.account_address = "paper"
@@ -346,14 +348,8 @@ class PaperVerantaTrader(VerantaTrader):
         if balance_usd <= 0:
             return {"status": "rejected", "message": "Collaterale virtuale esaurito."}
 
-        margin = balance_usd * portion
-        if margin <= 0:
-            margin = min(balance_usd, 25.0)
-        if margin * leverage < MIN_NOTIONAL_USD:
-            if margin * 10 >= MIN_NOTIONAL_USD:
-                leverage = min(10.0, round(MIN_NOTIONAL_USD / margin, 1))
-            else:
-                margin = min(balance_usd, MIN_NOTIONAL_USD / leverage)
+        margin = min(balance_usd, balance_usd * portion if portion > 0 else 25.0)
+        leverage = min(max(1.0, leverage), max_leverage(order_json["direction"], *PAPER_LTV_LT[order_json["direction"]]))
 
         res = self.account.open(coin, order_json["direction"], margin, leverage, price, stop_loss_percent)
         res.update(status="paper", stop_loss_percent=stop_loss_percent,

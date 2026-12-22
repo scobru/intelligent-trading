@@ -235,7 +235,7 @@ class CryptoTechnicalAnalysis:
 
     def format_output(self, data: Dict) -> str:
         output = f"\n<{data['ticker']}_data>\n"
-        output += f"Timestamp: {data['timestamp']} (UTC) (Veranta / Market Feed, 15m)\n\n"
+        output += f"Timestamp: {data['timestamp']} (UTC) (Aave V3 / Market Feed, 15m)\n\n"
 
         curr = data["current"]
         output += (

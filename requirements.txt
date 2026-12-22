@@ -14,4 +14,3 @@ matplotlib
 plotly
 toonify
 pytest
-veranta-sdk==2.3.0

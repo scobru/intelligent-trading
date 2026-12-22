@@ -24,7 +24,7 @@ INITIAL_PAPER_ALLOCS = {"yield": 3500, "dca": 2500, "neutral": 1500, "lp": 1500,
 # Never inherited from the global env: each agent must get its own via AGENT_<ID>_<VAR>,
 # otherwise strategies would share a wallet or overwrite each other's state files.
 PER_AGENT_ONLY = {
-    "PRIVATE_KEY", "WALLET_ADDRESS", "SYNFUTURES_PRIVATE_KEY", "SYNFUTURES_WALLET", "VERANTA_PRIVATE_KEY",
+    "PRIVATE_KEY", "WALLET_ADDRESS", "SYNFUTURES_PRIVATE_KEY", "SYNFUTURES_WALLET",
     "SQLITE_DB_PATH", "PAPER_STATE_PATH", "POSITIONS_PATH", "PORTFOLIO_PATH",
     "POSITION_STATE_PATH", "POSITION_META_FILE", "PORT", "DASHBOARD_PORT",
     "SYNFUTURES_PORT", "SYNFUTURES_SERVICE_URL", "TELEGRAM_LISTENER",
@@ -82,8 +82,9 @@ def missing_settings(agent, env):
     if not (env.get("PRIVATE_KEY") or env.get("WALLET_ADDRESS") or env.get("SYNFUTURES_WALLET")):
         p = f"AGENT_{agent.upper()}_"
         missing.append(f"{p}WALLET_ADDRESS or {p}PRIVATE_KEY")
-    if agent == "perp" and env.get("PAPER_TRADING", "").lower() != "true" and not env.get("VERANTA_PRIVATE_KEY"):
-        missing.append("AGENT_PERP_VERANTA_PRIVATE_KEY (https://delegate.veranta.xyz)")
+    if agent == "perp" and env.get("PAPER_TRADING", "").lower() != "true" and not (
+            env.get("PRIVATE_KEY") or env.get("SYNFUTURES_PRIVATE_KEY")):
+        missing.append("AGENT_PERP_PRIVATE_KEY")
     if not env.get("OPENROUTER_API_KEY"):
         missing.append("OPENROUTER_API_KEY")
     return missing

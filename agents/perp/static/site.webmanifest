@@ -1,7 +1,7 @@
 {
   "name": "Intelligent Trading Agent",
   "short_name": "Trading Agent",
-  "description": "Dashboard dell'agente di trading autonomo su Veranta",
+  "description": "Dashboard dell'agente di trading autonomo su Aave V3",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0b0f19",

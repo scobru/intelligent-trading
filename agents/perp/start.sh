@@ -20,8 +20,16 @@ if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ "${TELEGRAM_LISTENER:-true}" = "true" ]
     TELEGRAM_PID=$!
 fi
 
+# 1c. Stop loss e health factor tra un ciclo e l'altro (in paper se ne occupa paper.py)
+WATCHDOG_PID=""
+if [ "${PAPER_TRADING:-false}" != "true" ]; then
+    python -u watchdog.py &
+    WATCHDOG_PID=$!
+fi
+
 # Cleanup on exit
 cleanup() {
+    [ -n "$WATCHDOG_PID" ] && kill $WATCHDOG_PID 2>/dev/null || true
     echo "Stopping background services..."
     kill $DASHBOARD_PID 2>/dev/null || true
     [ -n "$TELEGRAM_PID" ] && kill $TELEGRAM_PID 2>/dev/null || true

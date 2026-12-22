@@ -47,15 +47,11 @@ def test_synfutures_service_only_for_neutral():
     assert "SYNFUTURES_PORT" not in run.build_env("perp", {}, ["perp", "neutral"])
 
 
-def test_veranta_key_reaches_only_perp():
-    base = {"VERANTA_PRIVATE_KEY": "global", "AGENT_PERP_VERANTA_PRIVATE_KEY": "perp-key",
-            "AGENT_PERP_WALLET_ADDRESS": "0x1", "OPENROUTER_API_KEY": "k"}
-    perp = run.build_env("perp", base, ["perp", "neutral"])
-    assert perp["VERANTA_PRIVATE_KEY"] == "perp-key"
-    assert "VERANTA_PRIVATE_KEY" not in run.build_env("neutral", base, ["perp", "neutral"])
-    assert run.missing_settings("perp", perp) == []
-    del base["AGENT_PERP_VERANTA_PRIVATE_KEY"]
-    assert len(run.missing_settings("perp", run.build_env("perp", base, ["perp"]))) == 1
+def test_live_perp_needs_its_private_key():
+    base = {"AGENT_PERP_WALLET_ADDRESS": "0x1", "OPENROUTER_API_KEY": "k"}
+    assert run.missing_settings("perp", run.build_env("perp", base, ["perp"])) == ["AGENT_PERP_PRIVATE_KEY"]
+    base["AGENT_PERP_PRIVATE_KEY"] = "k"
+    assert run.missing_settings("perp", run.build_env("perp", base, ["perp"])) == []
 
 
 def test_missing_settings():

@@ -1,11 +1,10 @@
 """
-Accesso alla chain Base: connessione RPC, lettura ERC-20, invio transazioni e interazione diretta con SynFutures Gate.
+Accesso alla chain Base: connessione RPC, lettura ERC-20, invio transazioni.
 
 Include:
 - Lettura saldi ETH nativo, WETH, USDC
 - Wrap / Unwrap di ETH <-> WETH
 - Controllo allowance ed approvazione ERC-20
-- Interazione diretta con il contratto Gate di SynFutures (withdraw / reserveOf, per recuperare i fondi rimasti)
 - Gestione gas, sicurezza e dry-run
 """
 
@@ -40,33 +39,6 @@ ERC20_ABI = [
 
 MAX_UINT256 = 2 ** 256 - 1
 
-GATE_ABI = [
-    {
-        "inputs": [{"internalType": "bytes32", "name": "arg", "type": "bytes32"}],
-        "name": "deposit",
-        "outputs": [],
-        "stateMutability": "payable",
-        "type": "function",
-    },
-    {
-        "inputs": [{"internalType": "bytes32", "name": "arg", "type": "bytes32"}],
-        "name": "withdraw",
-        "outputs": [],
-        "stateMutability": "nonpayable",
-        "type": "function",
-    },
-    {
-        "inputs": [
-            {"internalType": "address", "name": "quote", "type": "address"},
-            {"internalType": "address", "name": "user", "type": "address"},
-        ],
-        "name": "reserveOf",
-        "outputs": [{"internalType": "uint256", "name": "balance", "type": "uint256"}],
-        "stateMutability": "view",
-        "type": "function",
-    },
-]
-
 WETH_ABI = [
     {
         "constant": False,
@@ -87,17 +59,6 @@ WETH_ABI = [
         "type": "function",
     },
 ]
-
-
-def encode_gate_param(token_address: str, amount_raw: int) -> bytes:
-    """
-    Codifica i parametri per withdraw sul Gate di SynFutures:
-    96-bit (12 bytes) uint96 amount + 160-bit (20 bytes) address token = 32 bytes (bytes32).
-    """
-    token_clean = Web3.to_checksum_address(token_address).lower().replace("0x", "")
-    token_bytes = bytes.fromhex(token_clean)
-    amount_bytes = int(amount_raw).to_bytes(12, byteorder="big")
-    return amount_bytes + token_bytes
 
 
 class BaseChainError(RuntimeError):
@@ -199,42 +160,6 @@ class BaseClient:
             .call()
         )
 
-    # ------------------------------------------------------------ SynFutures Gate
-    def gate_contract(self):
-        return self.w3.eth.contract(
-            address=Web3.to_checksum_address(config.SYNFUTURES_GATE),
-            abi=GATE_ABI,
-        )
-
-    def gate_balance_of(self, token_address: str, address: str = None) -> int:
-        addr = Web3.to_checksum_address(address or self.address)
-        token = Web3.to_checksum_address(token_address)
-        return int(self.gate_contract().functions.reserveOf(token, addr).call())
-
-    def gate_balance_of_float(self, token_address: str, address: str = None) -> float:
-        raw = self.gate_balance_of(token_address, address)
-        return raw / (10 ** self.decimals(token_address))
-
-    def withdraw_from_gate(self, token_address: str, amount_float: float) -> Dict[str, Any]:
-        """
-        Ritira il token dal Gate di SynFutures nel wallet.
-        """
-        token = Web3.to_checksum_address(token_address)
-        amount_raw = int(amount_float * (10 ** self.decimals(token_address)))
-        if amount_raw <= 0:
-            raise BaseChainError("Importo di ritiro non valido")
-
-        param = encode_gate_param(token, amount_raw)
-        tx = self.gate_contract().functions.withdraw(param).build_transaction({
-            "from": self.address,
-            "nonce": self.w3.eth.get_transaction_count(self.address),
-            "chainId": config.CHAIN_ID,
-        })
-        tx.pop("maxFeePerGas", None)
-        tx.pop("maxPriorityFeePerGas", None)
-        sym = self.symbol(token_address)
-        return self.send_transaction(tx, description=f"ritiro Gate ({amount_float:.4f} {sym})")
-
     # ------------------------------------------------------------ WETH wrap/unwrap
     def wrap_eth(self, eth_amount: float) -> Dict[str, Any]:
         """Deposita ETH nativo nel contratto WETH canonico su Base (1:1)."""
@@ -325,6 +250,13 @@ class BaseClient:
         status = int(receipt.get("status", 0))
         if status != 1:
             raise BaseChainError(f"Transazione fallita on-chain (revert): {tx_hash}")
+
+        # Gli RPC pubblici possono rispondere da un nodo indietro di qualche blocco: senza questa
+        # attesa la transazione successiva leggerebbe saldi e nonce vecchi
+        for _ in range(20):
+            if self.w3.eth.get_transaction_count(self.address) > tx["nonce"]:
+                break
+            time.sleep(0.5)
 
         cost_eth = float(self.w3.from_wei(receipt.gasUsed * receipt.effectiveGasPrice, "ether"))
         return {

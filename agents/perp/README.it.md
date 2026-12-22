@@ -1,6 +1,6 @@
 <img src="static/icon.svg" alt="" width="88" height="88" align="left">
 
-# Intelligent Trading Agent (Veranta & OpenRouter)
+# Intelligent Trading Agent (Aave V3 & OpenRouter)
 
 <br clear="left">
 
@@ -10,7 +10,7 @@
 
 ![Trading Agent](/img.jpg)
 
-**Intelligent Trading Agent** è un agente di trading quantitativo e AI-driven basato sulla struttura di [rizzo-trading-agent](https://github.com/Rizzo-AI-Academy/rizzo-trading-agent), specificamente adattato per operare sul DEX perpetuo decentralizzato **Veranta** (su rete **Base**) e potenziato tramite i modelli LLM accessibili via **OpenRouter** (`openrouter/free`).
+**Intelligent Trading Agent** è un agente di trading quantitativo e AI-driven basato sulla struttura di [rizzo-trading-agent](https://github.com/Rizzo-AI-Academy/rizzo-trading-agent), specificamente adattato per andare long e short con prestiti a leva su **Aave V3** (su rete **Base**) e potenziato tramite i modelli LLM accessibili via **OpenRouter** (`openrouter/free`).
 
 L’agente analizza dati di mercato intraday (15m), indicatori tecnici, sentiment, notizie e previsioni di serie temporali per formulare e piazzare automaticamente ordini di trading in leva su asset crypto principali (`BTC`, `ETH`).
 
@@ -18,7 +18,7 @@ L’agente analizza dati di mercato intraday (15m), indicatori tecnici, sentimen
 
 ## 🌟 Caratteristiche Principali
 
-- 🔄 **Integrazione Veranta (ex Avantis, su Base)**: ordini perpetual LONG/SHORT tramite l'SDK ufficiale `veranta-sdk`, firmati in locale con una API key delegata e inviati senza gas. Lo stop loss è registrato on-chain insieme all'ordine.
+- 🔄 **Loop Aave V3 su Base**: basta il wallet del bot. Long = deposita cbBTC/WETH, prende USDC in prestito e ricompra; short = deposita USDC, prende la coin in prestito e la vende. Gli scambi passano da Uniswap V3. Una posizione alla volta, circa 2x long e 1x short.
 - 🧠 **Decision Engine OpenRouter (`openrouter/free`)**: Generazione automatica dei segnali di trading in formato JSON strutturato, validato e compatibile, minimizzando i costi delle API tramite il router gratuito di OpenRouter.
 - 📊 **Analisi Tecnica Intraday (15m)**: Indicatori multi-timeframe calcolati con `ta` e `ccxt` (EMA 20/50, MACD, RSI 7/14, ATR 3/14, Pivot Points Giornalieri e Orderbook Volume).
 - 🔮 **Machine Learning Forecasting**: Modelli predittivi basati su `Prophet` di Meta per stimare l'andamento dei prezzi a 15 minuti e ad 1 ora.
@@ -32,8 +32,9 @@ L’agente analizza dati di mercato intraday (15m), indicatori tecnici, sentimen
 
 ```
 intelligent-trading-agent/
-├── main.py                   # Script principale: pipeline dati -> OpenRouter -> esecuzione Veranta
-├── veranta_trader.py         # Adapter di trading per Veranta (sostituto di HyperLiquidTrader)
+├── main.py                   # Script principale: pipeline dati -> OpenRouter -> esecuzione Aave V3
+├── aave_trader.py            # Long/short a leva su Aave V3 (sostituto di HyperLiquidTrader)
+├── watchdog.py               # Controllo stop loss e health factor ogni 60 secondi
 ├── paper.py                  # Conto perpetual virtuale per il paper trading
 ├── dashboard.py              # Dashboard web (stile in static/dashboard.css|js)
 ├── trading_agent.py          # Modulo decisionale LLM con OpenRouter (openrouter/free)
@@ -64,12 +65,8 @@ Installa le dipendenze Python:
 pip install -r requirements.txt
 ```
 
-### 3. API key di Veranta
-1. Apri <https://delegate.veranta.xyz/>, collega il **wallet del bot** e crea una API key.
-2. Approva gli USDC quando richiesto.
-3. Imposta la chiave come `VERANTA_PRIVATE_KEY` (`AGENT_PERP_VERANTA_PRIVATE_KEY` nel monorepo).
-
-La chiave può fare trading per il wallet ma non spostarne i fondi. Quando scade, creane una nuova.
+### 3. Wallet
+Invia su Base USDC e un po' di ETH per il gas (almeno `GAS_MIN_ETH`, 0.0005) a un wallet usato solo da questo bot. Non ci sono registrazioni né approvazioni da fare a mano.
 
 ### 4. Configurazione Variabili d'Ambiente
 Copia il file `.env.example` in `.env` e inserisci le tue chiavi:
@@ -79,8 +76,7 @@ cp .env.example .env
 Variabili richieste:
 - `OPENROUTER_API_KEY`: La tua chiave API da [openrouter.ai](https://openrouter.ai/)
 - `WALLET_ADDRESS`: Indirizzo del tuo wallet (Base chain)
-- `PRIVATE_KEY`: chiave del wallet, usata per il refuel ETH -> USDC e per ritirare i residui da SynFutures
-- `VERANTA_PRIVATE_KEY`: API key di Veranta (vedi punto 3)
+- `PRIVATE_KEY`: chiave del wallet, firma depositi, prestiti e swap (obbligatoria dal vivo)
 - `SQLITE_DB_PATH`: Percorso database SQLite locale (opzionale, default: `trading_agent.db`)
 - `CMC_PRO_API_KEY`: Opzionale (il bot usa già di default l'API 100% gratuita di Alternative.me)
 
@@ -104,7 +100,7 @@ Il progetto è preconfigurato per il deployment istantaneo su **CapRover** o qua
 ### File di configurazione inclusi:
 - **`captain-definition`**: File standard per CapRover (`schemaVersion: 2` che punta a `Dockerfile`).
 - **`Dockerfile`**: immagine Python 3.11.
-- **`start.sh`**: avvia la dashboard e fa girare `main.py` ad intervalli regolari (default: ogni 900 secondi / 15 minuti).
+- **`start.sh`**: avvia la dashboard e il watchdog dello stop loss, e fa girare `main.py` ad intervalli regolari (default: ogni 900 secondi / 15 minuti).
 - **`docker-compose.yml`**: Per esecuzione o test rapido in locale.
 
 ### Deployment su CapRover:
@@ -114,7 +110,6 @@ Il progetto è preconfigurato per il deployment istantaneo su **CapRover** o qua
      - `OPENROUTER_API_KEY`
      - `WALLET_ADDRESS`
      - `PRIVATE_KEY`
-     - `VERANTA_PRIVATE_KEY`
      - `INTERVAL_SECONDS=900` (intervallo di trading, 15 minuti)
      - `SQLITE_DB_PATH=/app/data/trading_agent.db`
    - Configura un volume persistente per salvare il database:
@@ -138,25 +133,27 @@ docker compose logs -f
 
 ## 🛡️ Gestione del Rischio
 - Ogni operazione include un calcolo dinamico del margine in base alla frazione di capitale allocata (`target_portion_of_balance`).
-- Verifica automatica del notional minimo (letto da Veranta, di solito $100) prima dell'invio: con leva 5x servono almeno $20 di USDC.
-- Solo coppie esistenti: a ogni ciclo i ticker di `TRADING_TICKERS` (default `BTC,ETH`) vengono confrontati con gli strumenti perpetual di Veranta; quelli assenti sono esclusi da analisi, prompt e ordini, e un segnale su una coppia non quotata diventa `hold`/`rejected` invece di un errore.
-- Stop loss on-chain, impostato insieme a ogni ordine; tracciamento locale tramite `utils.py` e `account_status_old.json`.
+- Capitale minimo per posizione: `MIN_MARGIN_USD` ($10).
+- La leva è limitata in modo che l'health factor Aave all'apertura sia `AAVE_TARGET_HF` (1.5); LTV e soglia di liquidazione sono letti on-chain.
+- A ogni ciclo il bot controlla on-chain quali versi sono aperti. **Gli short usano USDC come garanzia: finché Aave tiene il loro LTV a 0 vengono rifiutati**, e tornano da soli quando viene ripristinato.
+- Stop loss e health factor (`AAVE_MIN_HF`, 1.15) sono controllati da `watchdog.py` ogni `WATCHDOG_INTERVAL_SECONDS` (60). **Non sono ordini on-chain**: se il container è spento, a chiudere resta solo la liquidazione di Aave.
+- Se un'apertura si interrompe a metà, il bot rimborsa e torna in USDC.
 
 ---
 
 ## 📝 Paper trading
 
-Con `PAPER_TRADING=true` l'agente opera su un **conto perpetual virtuale**
+Con `PAPER_TRADING=true` l'agente opera su un **conto virtuale a leva**
 (`PAPER_START_USDC`, default $1000) con **prezzi di mercato reali**: gli ordini
 vengono eseguiti davvero contro il collaterale finto, quindi si vedono P&L,
-stop loss e liquidazioni lavorare senza capitale su Veranta.
+stop loss e liquidazioni lavorare senza capitale vero.
 
 | Reale | Simulato |
 |-------|----------|
-| prezzi (Binance, fallback Kraken), decisioni del modello, dimensionamento e nozionale minimo | collaterale, riempimento (± `PAPER_SLIPPAGE_BPS`), fee (`PAPER_FEE_BPS`), stop loss e liquidazioni controllati a ogni ciclo |
+| prezzi (Binance, fallback Kraken), decisioni del modello, dimensionamento e tetto alla leva | collaterale, riempimento (± `PAPER_SLIPPAGE_BPS`), fee (`PAPER_FEE_BPS`), stop loss e liquidazioni controllati a ogni ciclo |
 
-In paper non servono wallet né chiavi. Funding rate e prezzo
-dell'oracolo Veranta non sono simulati. Lo stato vive in
+In paper non servono wallet né chiavi. Interessi di Aave e sospensioni
+dei mercati non sono simulati: in paper gli short si aprono anche se Aave li rifiuta. Lo stato vive in
 `paper_account.json` accanto al database (sul volume persistente): per
 ricominciare da zero cancellalo.
 
@@ -226,7 +223,7 @@ Questo software è sperimentale ed è fornito "così com'è", senza garanzie di 
   committarla mai. Senza `DASHBOARD_RUN_TOKEN` i comandi della dashboard restano disattivati:
   impostalo con un valore lungo e casuale prima di esporla su Internet.
 - **Leggi e tasse.** Sei responsabile del rispetto delle norme e degli obblighi fiscali del tuo paese.
-- **Ordini perp.** Qui `DRY_RUN` blocca solo gli swap on-chain (refuel): gli ordini su Veranta partono appena è impostata la API key. Per provare usa `PAPER_TRADING=true` (il `.env.example` parte così). Con la leva le perdite possono superare rapidamente il margine.
+- **Leva.** Con `DRY_RUN=true` non viene firmato nulla; per vedere evolvere le posizioni usa `PAPER_TRADING=true` (il `.env.example` parte così). Con la leva le perdite crescono più in fretta del prezzo e Aave può liquidare il collaterale.
 
 ## 📜 Licenza
 Distribuito sotto licenza MIT. Ispirato ad Alpha Arena e Rizzo AI Academy.

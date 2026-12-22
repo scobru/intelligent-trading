@@ -5,7 +5,7 @@ Include:
 - Connessione RPC a Base (Chain ID: 8453)
 - Gestione contratti token (USDC, WETH, USDT)
 - Integrazione Uniswap V3 (Auto-swap / Refuel ETH -> USDC)
-- Trading perpetual su Veranta
+- Long e short a leva con un loop Aave V3
 - Limiti di gas, slippage e sicurezza
 """
 
@@ -47,11 +47,6 @@ BASE_RPC_URL = (
 WALLET_ADDRESS = os.getenv("SYNFUTURES_WALLET") or os.getenv("WALLET_ADDRESS", "")
 PRIVATE_KEY = os.getenv("SYNFUTURES_PRIVATE_KEY") or os.getenv("PRIVATE_KEY", "")
 
-# ---------------------------------------------------------------- Veranta (ex Avantis)
-# API key delegata creata su https://delegate.veranta.xyz: puo' fare trading, non spostare fondi
-VERANTA_PRIVATE_KEY = os.getenv("VERANTA_PRIVATE_KEY", "").strip()
-VERANTA_SLIPPAGE_PERCENT = _f("VERANTA_SLIPPAGE_PERCENT", 1.0)
-
 # ---------------------------------------------------------------- Contratti Base
 WETH = "0x4200000000000000000000000000000000000006"
 USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
@@ -64,8 +59,9 @@ UNISWAP_V3_QUOTER_V2 = "0x3d4e44Eb1374240CE5F1B871ab261CD16335B76a"
 UNISWAP_V3_SWAP_ROUTER_02 = "0x2626664c2603336E57B271c5C0b26F421741e481"
 FEE_TIERS = (100, 500, 3000, 10000)
 
-# Vecchio Gate SynFutures V3: resta solo per ritirare gli USDC rimasti dentro
-SYNFUTURES_GATE = os.getenv("SYNFUTURES_GATE") or "0x208B443983D8BcC8578e9D86Db23FbA547071270"
+# Aave V3 su Base (bgd-labs/aave-address-book)
+AAVE_V3_POOL = "0xA238Dd80C259a72e81d7e4664a9801593F98d1c5"
+AAVE_ORACLE = "0x2Cc0Fc26eD4563A5ce5e8bdcfe1A2878676Ae156"
 
 KNOWN_ASSETS = {
     "USDC": {"address": USDC, "decimals": 6, "stable": True},
@@ -94,8 +90,15 @@ USDC_AUTO_SWAP_THRESHOLD = _f("USDC_AUTO_SWAP_THRESHOLD", 5.0)  # Se wallet USDC
 
 # ---------------------------------------------------------------- Rischio
 MAX_LEVERAGE = _f("MAX_LEVERAGE", 5.0)                    # Tetto alla leva richiesta dal modello
-CLOSE_MIN_ABS_PNL_USD = _f("CLOSE_MIN_ABS_PNL_USD", 1.5)  # Sotto questo |PnL| una chiusura discrezionale costa piu' delle fee: viene saltata
+CLOSE_MIN_ABS_PNL_USD = _f("CLOSE_MIN_ABS_PNL_USD", 0.5)  # Sotto questo |PnL| una chiusura discrezionale costa piu' delle fee: viene saltata
 DEFAULT_STOP_LOSS_PERCENT = _f("DEFAULT_STOP_LOSS_PERCENT", 2.0)
+WATCHDOG_INTERVAL_SECONDS = _i("WATCHDOG_INTERVAL_SECONDS", 60)  # Frequenza del controllo stop loss (0 = disattivato)
+AAVE_TARGET_HF = _f("AAVE_TARGET_HF", 1.5)                # Health factor all'apertura: limita la leva (minimo 1.2)
+AAVE_MIN_HF = _f("AAVE_MIN_HF", 1.15)                     # Sotto questo health factor il watchdog chiude
+MIN_MARGIN_USD = _f("MIN_MARGIN_USD", 10.0)               # Capitale minimo per posizione
+GAS_MIN_ETH = _f("GAS_MIN_ETH", 0.0005)                   # Sotto questa riserva di ETH non si apre
+
+
 def persistent_path(filename: str) -> str:
     """data/ is the persistent volume in Docker (same helper as the other agents); else next to the code."""
     project_dir = os.path.dirname(os.path.abspath(__file__))
@@ -103,5 +106,3 @@ def persistent_path(filename: str) -> str:
     if os.path.isdir(data_dir) and os.access(data_dir, os.W_OK):
         return os.path.join(data_dir, filename)
     return os.path.join(project_dir, filename)
-
-

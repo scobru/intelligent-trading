@@ -5,8 +5,8 @@ from utils import check_stop_loss
 from whalealert import format_whale_alerts_to_string
 from sentiment import get_sentiment
 from forecaster import get_crypto_forecasts
-from veranta_trader import VerantaTrader
-from paper import PAPER_TRADING, PAPER_START_USDC, PaperVerantaTrader
+from aave_trader import AaveTrader
+from paper import PAPER_TRADING, PAPER_START_USDC, PaperAaveTrader
 import os
 import json
 import config
@@ -32,10 +32,10 @@ try:
     if PAPER_TRADING:
         print(f"📝 PAPER TRADING: conto perpetual virtuale, prezzi reali. "
               f"Capitale iniziale ${PAPER_START_USDC:.2f}.")
-        bot = PaperVerantaTrader()
+        bot = PaperAaveTrader()
     else:
-        bot = VerantaTrader()
-        print(f"🚀 Avvio Intelligent Trading Agent su Veranta (Wallet: {bot.account_address})")
+        bot = AaveTrader()
+        print(f"🚀 Avvio Intelligent Trading Agent su Aave V3 (Wallet: {bot.account_address})")
 
     # 0. Auto-refuel USDC (se ETH disponibile oltre riserva gas, solo se non in paper)
     if not PAPER_TRADING:
@@ -47,11 +47,11 @@ try:
             print(f"⚠️ Auto-refuel non riuscito (proseguo con saldo attuale): {exc}")
 
     # Calcolo delle informazioni in input per Ticker: solo le coppie che
-    # esistono davvero come perpetual su Veranta
+    # si possono aprire adesso su Aave
     candidates = [t.strip().upper() for t in os.getenv("TRADING_TICKERS", "BTC,ETH").split(",") if t.strip()]
     tickers = bot.filter_tradable(candidates)
     if not tickers:
-        raise RuntimeError(f"Nessuno dei ticker {candidates} ha un perpetual su Veranta")
+        raise RuntimeError(f"Nessuno dei ticker {candidates} si puo' aprire su Aave")
     print(f"📊 Calcolo indicatori tecnici per: {tickers}...")
     indicators_txt, indicators_json = analyze_multiple_tickers(tickers)
 
@@ -73,7 +73,7 @@ try:
     <sentiment>\n{sentiment_txt}\n</sentiment>\n\n
     <forecast>\n{forecasts_txt}\n</forecast>\n\n"""
 
-    print("💰 Recupero stato conto e posizioni su Veranta...")
+    print("💰 Recupero stato conto e posizioni su Aave V3...")
     account_status = bot.get_account_status()
     print(f"   Saldo USD: ${account_status.get('balance_usd', 0.0):.2f}")
     print(f"   Posizioni aperte: {len(account_status.get('open_positions', []))}")
@@ -94,7 +94,7 @@ try:
     out = previsione_trading_agent(system_prompt, symbols=tickers)
     print(f"   Segnale generato: {json.dumps(out, indent=2)}")
 
-    print("⚡ Esecuzione del segnale su Veranta...")
+    print("⚡ Esecuzione del segnale su Aave V3...")
     execution_result = bot.execute_signal(out)
     print(f"   Risultato: {execution_result}")
 
