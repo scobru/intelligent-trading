@@ -224,6 +224,15 @@ AGENT_MIN_VIABLE_CAPITAL = {
 }
 
 ENABLE_CAPITAL_PRUNING = _b("ENABLE_CAPITAL_PRUNING", True)
+
+# --- Small Capital Leverage Boost ---
+# Con un portafoglio piccolo quasi tutte le strategie finiscono sotto soglia e il capitale resta fermo in DCA.
+# Il Perp, grazie alla leva (MAX_LEVERAGE 5x sul bot), raggiunge il nozionale minimo SynFutures ($70) con ~$15:
+# sotto SMALL_CAPITAL_THRESHOLD_USD gli si garantisce una quota minima per far lavorare il capitale.
+SMALL_CAPITAL_PERP_BOOST = _b("SMALL_CAPITAL_PERP_BOOST", True)
+SMALL_CAPITAL_THRESHOLD_USD = _f("SMALL_CAPITAL_THRESHOLD_USD", 300.0)
+SMALL_CAPITAL_PERP_MIN_WEIGHT = _f("SMALL_CAPITAL_PERP_MIN_WEIGHT", 0.20)
+SMALL_CAPITAL_PERP_MAX_WEIGHT = _f("SMALL_CAPITAL_PERP_MAX_WEIGHT", 0.40)  # Tetto di rischio sulla leva
 ENABLE_IDLE_CAPITAL_SWEEP = _b("ENABLE_IDLE_CAPITAL_SWEEP", True)
 # Se True, i bot a target 0% con posizioni aperte vengono liquidati (POST /api/release_funds) e i fondi ridistribuiti
 ENABLE_ZERO_TARGET_LIQUIDATION = _b("ENABLE_ZERO_TARGET_LIQUIDATION", True)

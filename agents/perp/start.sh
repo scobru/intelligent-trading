@@ -18,6 +18,8 @@ else
     echo "[1/4] Starting SynFutures Node.js microservice on port ${SYNFUTURES_PORT}..."
     cd "$DIR/synfutures-service"
     export SYNFUTURES_SERVICE_URL="$SF_URL"
+    # Il servizio Node firma solo con SYNFUTURES_PRIVATE_KEY: il runner passa AGENT_PERP_PRIVATE_KEY come PRIVATE_KEY
+    export SYNFUTURES_PRIVATE_KEY="${SYNFUTURES_PRIVATE_KEY:-${PRIVATE_KEY:-}}"
     if [ -d "dist" ]; then
         node dist/index.js &
     else

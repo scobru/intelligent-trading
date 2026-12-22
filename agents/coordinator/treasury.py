@@ -18,6 +18,8 @@ import db_utils
 
 logger = logging.getLogger(__name__)
 
+GATE_AGENTS = ("perp", "neutral")
+
 # ABI minimale ERC-20
 ERC20_ABI = [
     {"constant": True, "inputs": [{"name": "owner", "type": "address"}], "name": "balanceOf",
@@ -440,6 +442,12 @@ class Treasury:
                 )
                 return False
             tx_h = self.transfer_usdc(to_wallet, actual_amount, sender_private_key=sender_pk)
+            # Perp/Neutral operano col margine sul Gate SynFutures: gli USDC nel wallet non bastano
+            if tx_h and to_id in GATE_AGENTS:
+                client = agent_client or getattr(self, "agent_client", None)
+                if client:
+                    dep = client.deposit_agent_gate(to_id, actual_amount)
+                    logger.info("   -> Deposito Gate %s: %s", to_id, dep.get("status"))
             db_utils.log_operation(
                 op_type=action.get("action", "TRANSFER_USDC"),
                 amount=actual_amount,
