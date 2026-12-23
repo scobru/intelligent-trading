@@ -248,6 +248,17 @@ def log_account_status(account_status: Dict[str, Any]) -> int:
         return snapshot_id
 
 
+def last_snapshot() -> Optional[Dict[str, Any]]:
+    """Ultimo snapshot del conto: {"age_seconds", "open_positions"}, None se non ce ne sono."""
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT raw_payload, strftime('%s', 'now') - strftime('%s', created_at) "
+            "FROM account_snapshots ORDER BY id DESC LIMIT 1;").fetchone()
+    if not row:
+        return None
+    return {"age_seconds": row[1], "open_positions": json.loads(row[0] or "{}").get("open_positions") or []}
+
+
 def log_bot_operation(
     order_json: Dict[str, Any],
     system_prompt: Optional[str] = None,

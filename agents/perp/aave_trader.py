@@ -513,6 +513,12 @@ class AaveTrader:
         return dict(self._close_position(pos), reason=reason)
 
     @exclusive
+    def held(self) -> List[Tuple[str, str]]:
+        """[(coin, lato)] della posizione aperta on-chain."""
+        pos = self._position()
+        return [(pos["coin"], pos["side"])] if pos else []
+
+    @exclusive
     def release_funds(self, target_usdc: float = 0.0) -> Dict[str, Any]:
         """Libera USDC nel wallet: se non bastano (o target_usdc <= 0 = tutto) chiude la posizione."""
         before = self.client.balance_of_float(config.USDC)
