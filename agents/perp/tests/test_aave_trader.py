@@ -223,6 +223,28 @@ def test_release_funds_keeps_position_when_wallet_is_enough(chain):
     assert t.release_funds(90)["closed_positions"] and is_flat(t)
 
 
+def test_watchdog_realigns_a_snapshot_that_misses_the_position(chain, tmp_path, monkeypatch):
+    import dashboard
+    import db_utils
+    import watchdog
+    db = str(tmp_path / "perp.db")
+    monkeypatch.setattr(db_utils, "SQLITE_DB_PATH", db)
+    monkeypatch.setattr(dashboard, "SQLITE_DB_PATH", db)
+    db_utils.init_db()
+    t = chain()
+    assert watchdog.sync_snapshot(t)       # nessuno snapshot: lo crea
+    assert not watchdog.sync_snapshot(t)   # allineato: niente righe in piu'
+    t.execute_signal(order())              # ciclo morto prima di salvare lo stato finale
+    assert dashboard.get_db_data()["positions"] == []
+    assert watchdog.sync_snapshot(t) and not watchdog.sync_snapshot(t)
+    data = dashboard.get_db_data()
+    assert data["positions"][0]["symbol"] == "ETH" and data["total_value"] == pytest.approx(23.2, abs=0.1)
+
+    with db_utils.get_connection() as conn:
+        conn.execute("UPDATE account_snapshots SET created_at = datetime('now', '-1 hour')")
+    assert watchdog.sync_snapshot(t)       # cicli falliti da troppo tempo: valori aggiornati
+
+
 def test_leverage_and_reserve_config():
     assert max_leverage("long", 0.80, 0.83) == pytest.approx(2.24, abs=0.01)
     assert max_leverage("short", 0.75, 0.78) == pytest.approx(1.083, abs=0.01)

@@ -134,8 +134,8 @@ try:
     try:
         snapshot_id = db_utils.log_account_status(account_status)
         print(f"[db_utils] Snapshot finale inserito con id={snapshot_id}")
-    except Exception:
-        pass
+    except Exception as db_err:
+        print(f"⚠️ [db_utils] Snapshot non salvato, dashboard e Coordinator restano indietro: {db_err}")
 
     print("✅ Ciclo di trading completato con successo.")
 
