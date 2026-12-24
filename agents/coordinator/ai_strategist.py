@@ -4,7 +4,7 @@ Analizza in tempo reale le performance dei 6 bot subordinati, il regime macroeco
 e le riserve di cassa per determinare dinamicamente:
 1. Quali strategie stanno performando meglio e quali peggio;
 2. Lo spostamento di capitale consigliato dalle strategie deboli a quelle vincenti;
-3. Un executive briefing in italiano (via OpenRouter o Gemini, o fallback quantitativo);
+3. Un executive briefing in italiano (via Gemini o OpenRouter, o fallback quantitativo);
 4. Direttive di protezione del capitale (profit sweep / safe-haven parking).
 """
 
@@ -17,7 +17,7 @@ import requests
 
 import config
 import db_utils
-from llm_providers import Provider
+from llm_providers import DEADLINE_SECONDS, Provider, with_deadline
 
 logger = logging.getLogger(__name__)
 
@@ -224,16 +224,20 @@ class AiStrategist:
         }
 
         started = time.monotonic()
+        has_backup = len(self.providers) > 1
         attempts = MAX_ATTEMPTS * len(self.providers)
         for attempt in range(1, attempts + 1):
             provider = self.providers[(attempt - 1) % len(self.providers)]
             try:
-                resp = requests.post(
-                    f"{provider.base_url}/chat/completions",
-                    headers={**headers, "Authorization": f"Bearer {provider.api_key}"},
-                    json={**payload, "model": provider.model, **provider.params},
-                    timeout=TIMEOUT_SECONDS,
-                )
+                def call():
+                    return requests.post(
+                        f"{provider.base_url}/chat/completions",
+                        headers={**headers, "Authorization": f"Bearer {provider.api_key}"},
+                        json={**payload, "model": provider.model, **provider.params},
+                        timeout=DEADLINE_SECONDS if has_backup else TIMEOUT_SECONDS,
+                    )
+
+                resp = with_deadline(call) if has_backup else call()
                 if resp.status_code != 200:
                     raise ValueError(f"{provider.name} API error (status {resp.status_code}): {resp.text[:200]}")
                 data = resp.json()

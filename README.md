@@ -122,8 +122,8 @@ docker compose up -d --build
 - At startup `run.py` warns, once per strategy, about a missing wallet or
   AI key (`OPENROUTER_API_KEY` or `GEMINI_API_KEY`).
 - AI providers: set `OPENROUTER_API_KEY`, `GEMINI_API_KEY` or both. With both, every
-  strategy asks OpenRouter first and switches to Gemini when it does not answer or
-  the answer is unusable. Models: `OPENROUTER_MODEL`, `GEMINI_MODEL` (default
+  strategy asks Gemini first and switches to OpenRouter when it does not answer within
+  60 seconds or the answer is unusable. Models: `OPENROUTER_MODEL`, `GEMINI_MODEL` (default
   `gemini-3.8-flash`).
 - The coordinator dashboard starts at once; its first cycle waits
   `COORDINATOR_START_DELAY` seconds (default 180) for the strategies. It also

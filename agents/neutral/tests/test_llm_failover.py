@@ -16,7 +16,7 @@ def reply(text):
 
 
 @pytest.mark.parametrize("first", [TimeoutError("nessuna risposta"), reply(""), reply("non e' JSON")])
-def test_switches_to_gemini(monkeypatch, first):
+def test_switches_to_openrouter(monkeypatch, first):
     monkeypatch.setenv("OPENROUTER_API_KEY", "k1")
     monkeypatch.setenv("GEMINI_API_KEY", "k2")
     monkeypatch.setattr(agent.time, "sleep", lambda s: None)
@@ -31,4 +31,4 @@ def test_switches_to_gemini(monkeypatch, first):
 
     monkeypatch.setattr(agent.llm_providers, "chat", chat)
     assert agent.decide_action("x", max_attempts=1)["operation"] == "close"
-    assert asked == ["OpenRouter", "Gemini"]
+    assert asked == ["Gemini", "OpenRouter"]
