@@ -177,6 +177,8 @@ POOL_WATCHLIST = _set("POOL_WATCHLIST")
 
 # ---------------------------------------------------------------- API esterne
 DEFILLAMA_POOLS_URL = "https://yields.llama.fi/pools"
+# /pools identifica i pool con un UUID: l'indirizzo del contratto sta solo qui, in pool_old
+DEFILLAMA_POOLS_OLD_URL = "https://yields.llama.fi/poolsOld"
 DEFILLAMA_CHART_URL = "https://yields.llama.fi/chart/"
 HTTP_TIMEOUT = _i("HTTP_TIMEOUT", 30)
 

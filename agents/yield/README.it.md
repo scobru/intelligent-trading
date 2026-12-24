@@ -52,7 +52,9 @@ prezzo, si massimizza l'interesse aggiustato per il rischio.
    | Compound V2 fork | `underlying()` + `exchangeRateStored()` | Moonwell |
 
    Solo i pool riconosciuti sono **eseguibili**; gli altri restano in
-   dashboard come monitoraggio e il modello non può sceglierli.
+   dashboard come monitoraggio e il modello non può sceglierli. DefiLlama usa
+   un UUID per ogni pool: gli indirizzi dei contratti si leggono una volta al
+   giorno dal suo elenco `poolsOld`.
 
 4. **Portafoglio** — saldi letti on-chain (aToken, share del vault,
    saldo Comet, cToken). Prezzo di ingresso, APY e TVL all'ingresso vivono in

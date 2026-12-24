@@ -46,7 +46,8 @@ risk-adjusted interest.
    | Compound V2 fork | `underlying()` + `exchangeRateStored()` | Moonwell |
 
    Only recognized pools are **executable**; the others stay in the dashboard
-   for monitoring and the model cannot pick them.
+   for monitoring and the model cannot pick them. DefiLlama identifies pools by
+   UUID, so contract addresses are read once a day from its `poolsOld` list.
 
 4. **Portfolio** — balances are read on-chain (aTokens, vault shares, Comet
    balance, cTokens). Entry price, APY and TVL at entry live in

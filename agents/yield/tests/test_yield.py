@@ -10,12 +10,14 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import config  # noqa: E402
 import protocols  # noqa: E402
 import yield_scanner  # noqa: E402
+from base_client import BaseChainError  # noqa: E402
 from paper import PaperBook  # noqa: E402
 from positions import PositionStore  # noqa: E402
 from yield_agent import _clean_and_parse_json  # noqa: E402
@@ -326,6 +328,100 @@ class ResolveTest(unittest.TestCase):
             self.assertIsNone(meta["wallet"])
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+class PoolAddressTest(unittest.TestCase):
+    """DefiLlama identifica i pool con un UUID: l'indirizzo arriva da poolsOld."""
+
+    UUID = "ba68527f-8ec2-4c55-827a-8f4673ae047c"
+    VAULT = "0xbeef0e0834849aCC03f0089F01f4F1Eeb06873C9"
+
+    def setUp(self):
+        saved = dict(yield_scanner._address_map)
+        self.addCleanup(lambda: yield_scanner._address_map.update(saved))
+        yield_scanner._address_map.update({"next": 0.0, "data": {}})
+
+    def _fetch(self, old):
+        def get_json(url, **kwargs):
+            self.calls.append(url)
+            if url == config.DEFILLAMA_POOLS_OLD_URL:
+                return old
+            return {"data": [llama_pool(pool=self.UUID, project="morpho-blue")]}
+        self.calls = []
+        with patch.object(yield_scanner.http_client, "get_json", get_json):
+            yield_scanner.fetch_base_pools()
+            return yield_scanner.fetch_base_pools()
+
+    def test_address_comes_from_old_id_and_is_downloaded_once(self):
+        pools = self._fetch({"data": [{"chain": "Base", "pool": self.UUID,
+                                       "pool_old": f"morpho-vault-v2-{self.VAULT}-base"}]})
+        self.assertEqual(yield_scanner.normalize(pools[0], "approved")["addresses"], [self.VAULT.lower()])
+        self.assertEqual(self.calls.count(config.DEFILLAMA_POOLS_OLD_URL), 1)
+
+    def test_missing_old_ids_keep_the_scan_alive(self):
+        pools = self._fetch(None)
+        self.assertEqual(yield_scanner.normalize(pools[0], "approved")["addresses"], [])
+        self.assertEqual(self.calls.count(config.DEFILLAMA_POOLS_OLD_URL), 1)
+
+
+class MorphoV2WithdrawTest(unittest.TestCase):
+    """I vault Morpho V2 rispondono sempre 0 a maxWithdraw e maxRedeem."""
+
+    OWNER = "0x" + "1" * 40
+
+    def adapter(self, shares=500, limit=0, redeem=None):
+        a = protocols.ERC4626Adapter.__new__(protocols.ERC4626Adapter)
+        a.vault = MagicMock()
+        f = a.vault.functions
+        f.maxWithdraw.return_value.call.return_value = limit
+        f.maxRedeem.return_value.call.return_value = limit
+        f.balanceOf.return_value.call.return_value = shares
+        f.redeem.return_value.call.side_effect = redeem or [510]
+        a.client = MagicMock(address=self.OWNER)
+        return a
+
+    def test_full_withdraw_redeems_all_shares(self):
+        a = self.adapter()
+        a.withdraw_fn(None)
+        self.assertEqual(a.vault.functions.redeem.call_args[0][0], 500)
+
+    def test_vault_limit_is_respected_when_reported(self):
+        a = self.adapter(limit=200)
+        a.withdraw_fn(None)
+        self.assertEqual(a.vault.functions.redeem.call_args[0][0], 200)
+        self.assertEqual(a.withdrawable_raw(), 200)
+
+    def test_withdrawable_is_simulated(self):
+        self.assertEqual(self.adapter().withdrawable_raw(), 510)
+        self.assertEqual(self.adapter(redeem=RuntimeError("illiquido")).withdrawable_raw(), 0)
+        self.assertEqual(self.adapter(shares=0).withdrawable_raw(), 0)
+
+    def _live_withdraw(self, remaining_raw, received_raw, fraction=1.0, withdrawable=0):
+        m = YieldManager.__new__(YieldManager)
+        adapter = MagicMock(asset=USDC)
+        adapter.balance_raw.return_value = remaining_raw
+        adapter.withdrawable_raw.return_value = withdrawable
+        m.adapters = {"p": adapter}
+        m.store = MagicMock()
+        m.client = MagicMock()
+        m.client.balance_of.side_effect = [0, received_raw]
+        m.prices = lambda: {"USDC": 1.0}
+        m._send = MagicMock(return_value={})
+        res = m._live_withdraw({"pool_id": "p", "asset": "USDC", "symbol": "X"}, fraction)
+        return m, res
+
+    def test_partial_exit_keeps_position_in_registry(self):
+        m, res = self._live_withdraw(remaining_raw=75_000_000, received_raw=25_000_000)
+        self.assertTrue(res["partial"])
+        self.assertAlmostEqual(m.store.record_withdraw.call_args[0][1], 0.25)
+
+    def test_full_exit_closes_position(self):
+        m, res = self._live_withdraw(remaining_raw=0, received_raw=100_000_000)
+        self.assertEqual(m.store.record_withdraw.call_args[0][1], 1.0)
+
+    def test_no_liquidity_sends_nothing(self):
+        with self.assertRaises(BaseChainError):
+            self._live_withdraw(remaining_raw=100_000_000, received_raw=0, fraction=0.5)
 
 
 if __name__ == "__main__":

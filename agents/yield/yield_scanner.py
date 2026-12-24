@@ -32,6 +32,10 @@ ADDRESS_RE = re.compile(r"0x[0-9a-fA-F]{40}")
 _last_rejected: List[Dict[str, Any]] = []
 _universe_cache: Dict[str, Any] = {"time": 0.0, "data": None, "rejected": None}
 
+ADDRESS_MAP_TTL = 86400   # gli indirizzi non cambiano: una lettura al giorno basta
+ADDRESS_MAP_RETRY = 1800  # dopo un download fallito
+_address_map: Dict[str, Any] = {"next": 0.0, "data": {}}
+
 
 def _num(value: Any, default: float = 0.0) -> float:
     try:
@@ -48,9 +52,9 @@ def _asset_by_address() -> Dict[str, str]:
 
 
 def pool_addresses(pool: Dict[str, Any]) -> List[str]:
-    """Indirizzi candidati per il contratto del pool, estratti dall'id DefiLlama."""
+    """Indirizzi candidati per il contratto del pool, estratti dagli id DefiLlama."""
     seen: List[str] = []
-    for match in ADDRESS_RE.findall(str(pool.get("pool") or "")):
+    for match in ADDRESS_RE.findall(f"{pool.get('pool') or ''} {pool.get('pool_old') or ''}"):
         if match.lower() not in seen:
             seen.append(match.lower())
     return seen
@@ -259,6 +263,26 @@ def build_loop_pools(base_pools: List[Dict[str, Any]]) -> Tuple[List[Dict[str, A
     return approved, rejected
 
 
+def _old_ids() -> Dict[str, str]:
+    """UUID del pool -> vecchio id DefiLlama, che contiene l'indirizzo del contratto."""
+    now = time.time()
+    if now >= _address_map["next"]:
+        # ~20 MB: niente cache_ttl, in memoria resta solo la mappa di Base
+        data = http_client.get_json(config.DEFILLAMA_POOLS_OLD_URL, timeout=config.HTTP_TIMEOUT)
+        pools = data.get("data") if isinstance(data, dict) else None
+        found = {
+            str(p.get("pool")): str(p.get("pool_old") or "")
+            for p in pools or [] if str(p.get("chain")) == config.CHAIN_NAME
+        }
+        if found:
+            _address_map["data"] = found
+        else:
+            logger.warning("Indirizzi dei pool non disponibili da DefiLlama: "
+                           "restano eseguibili solo quelli gia' noti")
+        _address_map["next"] = now + (ADDRESS_MAP_TTL if found else ADDRESS_MAP_RETRY)
+    return _address_map["data"]
+
+
 def fetch_base_pools() -> List[Dict[str, Any]]:
     data = http_client.get_json(
         config.DEFILLAMA_POOLS_URL, timeout=config.HTTP_TIMEOUT, cache_ttl=300
@@ -266,7 +290,11 @@ def fetch_base_pools() -> List[Dict[str, Any]]:
     if not data or not isinstance(data, dict):
         raise RuntimeError("DefiLlama Yields non raggiungibile")
     pools = data.get("data") or []
-    return [p for p in pools if str(p.get("chain")) == config.CHAIN_NAME]
+    old_ids = _old_ids()
+    return [
+        dict(p, pool_old=old_ids.get(str(p.get("pool"))))
+        for p in pools if str(p.get("chain")) == config.CHAIN_NAME
+    ]
 
 
 def screen(pools: List[Dict[str, Any]]):
