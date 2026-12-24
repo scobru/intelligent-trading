@@ -86,6 +86,11 @@ def run_cycle(manager: LpManager, agent: LpAgent, notifier: TelegramNotifier) ->
     logger.info("Risultato operazione: %s", result.get("status"))
 
     # 5. Notifiche & Database
+    if op != "hold":
+        # Dashboard e coordinator devono vedere subito la posizione appena aperta o chiusa
+        updated = manager.get_status()
+        if updated and not updated.get("error"):
+            status = updated
     db_utils.log_snapshot(status)
     if op != "hold":
         db_utils.log_operation(decision, result)

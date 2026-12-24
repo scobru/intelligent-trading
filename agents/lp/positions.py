@@ -125,13 +125,13 @@ class PositionTracker:
 
         # Calcolo quote attuali dei due token
         liquidity = int(pos.get("liquidity", 0))
-        sqrt_curr = lp_math.human_price_to_sqrt_price_x96(current_price)
         sqrt_a = lp_math.tick_to_sqrt_price_x96(tick_l)
         sqrt_b = lp_math.tick_to_sqrt_price_x96(tick_u)
 
         dec0 = int(pos.get("decimals0") or config.get_token_decimals(pos.get("token0", "WETH"), 18))
         dec1 = int(pos.get("decimals1") or config.get_token_decimals(pos.get("token1", "USDC"), 6))
 
+        sqrt_curr = lp_math.human_price_to_sqrt_price_x96(current_price, decimals0=dec0, decimals1=dec1)
         amt0_raw, amt1_raw = lp_math.get_amounts_for_liquidity(sqrt_curr, sqrt_a, sqrt_b, liquidity)
         amt0 = amt0_raw / (10 ** dec0)
         amt1 = amt1_raw / (10 ** dec1)

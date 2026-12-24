@@ -1052,6 +1052,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 client = DashboardHandler.client or BaseClient()
                 manager = DashboardHandler.manager or LpManager(client)
                 res = manager.release_funds(target_usdc=target_amount)
+                st = manager.get_status()
+                if st and not st.get("error"):
+                    db_utils.log_snapshot(st)
                 self._send_json(200, res)
             except Exception as exc:
                 self._send_json(500, {"status": "error", "message": str(exc)})

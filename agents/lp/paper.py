@@ -211,6 +211,21 @@ class PaperLpBook:
         if not pos:
             return self.mint_position(current_price, new_range_width_pct)
 
+        fees_usd = self.close_position(current_price)
+        new_mint = self.mint_position(current_price, new_range_width_pct, token0_sym=pos.get("token0", "WETH"),
+                                      token1_sym=pos.get("token1", "USDC"), fee_tier=pos.get("fee"))
+        return {
+            "status": "success",
+            "operation": "recenter",
+            "closed_position": pos,
+            "new_position": new_mint.get("position"),
+            "fees_collected_usd": fees_usd,
+        }
+
+    def close_position(self, current_price: float) -> float:
+        """Chiude la posizione, riaccredita i token e restituisce le fee riscosse in USD."""
+        pos = self.active_position
+
         # 1. Aggiorna e raccoglie le fee
         self.update_accrued_fees(current_price)
         fees_usd = float(pos.get("uncollected_fees_usd", 0.0))
@@ -256,15 +271,7 @@ class PaperLpBook:
         self.state["position"] = None
         self.save()
 
-        # 3. Apre la nuova posizione centrata
-        new_mint = self.mint_position(current_price, new_range_width_pct, token0_sym=t0, token1_sym=t1, fee_tier=pos.get("fee"))
-        return {
-            "status": "success",
-            "operation": "recenter",
-            "closed_position": pos,
-            "new_position": new_mint.get("position"),
-            "fees_collected_usd": fees_usd,
-        }
+        return fees_usd
 
     def collect_fees_only(self, current_price: float) -> Dict[str, Any]:
         """Raccoglie solo le commissioni accumulate senza chiudere il range."""

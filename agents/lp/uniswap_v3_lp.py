@@ -335,6 +335,22 @@ def get_liquidity_for_amounts(sqrt_price_x96: int, sqrt_ratio_a: int, sqrt_ratio
         return int((amount1 * (2 ** 96)) // (sqrt_ratio_b - sqrt_ratio_a))
 
 
+def get_min_mint_amounts(sqrt_price_x96: int, sqrt_ratio_a: int, sqrt_ratio_b: int,
+                         amount0: int, amount1: int, slippage_bps: int) -> Tuple[int, int]:
+    """
+    Minimi per mint(): il contratto usa solo la parte di amount0/amount1 nel rapporto del range,
+    che si sposta col prezzo. Sono i minimi di cio' che userebbe entro lo slippage ammesso.
+    """
+    slip = slippage_bps / 10_000.0
+    used = []
+    for factor in (1 - slip, 1.0, 1 + slip):
+        sqrt_p = int(sqrt_price_x96 * math.sqrt(factor))
+        liq = get_liquidity_for_amounts(sqrt_p, sqrt_ratio_a, sqrt_ratio_b, amount0, amount1)
+        used.append(get_amounts_for_liquidity(sqrt_p, sqrt_ratio_a, sqrt_ratio_b, liq))
+    # 0,1% di margine per gli arrotondamenti float dei tick
+    return int(min(u[0] for u in used) * 0.999), int(min(u[1] for u in used) * 0.999)
+
+
 def calculate_impermanent_loss(entry_price: float, current_price: float,
                                price_lower: float, price_upper: float) -> float:
     """
@@ -441,16 +457,24 @@ class UniswapV3Lp:
             token_ids.append(tid)
         return token_ids
 
+    def get_uncollected_amounts(self, token_id: int) -> Tuple[int, int]:
+        """Fee (e liquidita' gia' ritirata) riscuotibili ora: collect() simulata, nessuna transazione."""
+        max_uint128 = (2 ** 128) - 1
+        owed0, owed1 = self.pm_contract.functions.collect(
+            (int(token_id), self.client.address, max_uint128, max_uint128)
+        ).call({"from": self.client.address})
+        return owed0, owed1
+
     def mint_position(self, token0: str, token1: str, fee: int,
                       tick_lower: int, tick_upper: int,
                       amount0_desired: int, amount1_desired: int,
                       slippage_bps: int = None) -> str:
         """Invia la transazione mint() per aprire una nuova posizione di liquidita' concentrata."""
         slippage_bps = config.DEFAULT_SLIPPAGE_BPS if slippage_bps is None else slippage_bps
-        slip_mult = 1.0 - (slippage_bps / 10_000.0)
-
-        amt0_min = int(amount0_desired * slip_mult)
-        amt1_min = int(amount1_desired * slip_mult)
+        pool = self.get_pool_state(self.get_pool_address(token0, token1, fee))
+        amt0_min, amt1_min = get_min_mint_amounts(
+            pool["sqrtPriceX96"], tick_to_sqrt_price_x96(tick_lower), tick_to_sqrt_price_x96(tick_upper),
+            amount0_desired, amount1_desired, slippage_bps)
         deadline = int(time.time()) + 300
 
         # Assicura approvazione ERC20 al PositionManager
