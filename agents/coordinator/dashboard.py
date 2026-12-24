@@ -1,7 +1,7 @@
 """
 Master Dashboard Web per l'ecosistema ITA (Base L2).
 Fornisce una vista consolidata in tempo reale su Net Worth, Regime di mercato,
-Delta netto, stato dei 6 agenti, ribilanciamento dei capitali e storico operazioni.
+Delta netto, stato dei 5 agenti, ribilanciamento dei capitali e storico operazioni.
 """
 
 import json
@@ -312,7 +312,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- STATO DEI 6 AGENTI SUBORDINATI -->
+  <!-- STATO DEI 5 AGENTI SUBORDINATI -->
   <h2 style="font-size: 16px; margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
     🤖 Nodi Operativi Subordinati (<span id="agents-count">…</span> Agenti)
   </h2>
@@ -436,7 +436,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         reasonEl.textContent = ai.reasoning || 'Nessun briefing disponibile.';
       }
 
-      // Render 6 Agents Cards
+      // Render 5 Agents Cards
       window.publicHost = s.public_host || location.hostname;
       renderAgents(s.agents || {}, s.allocation_plan?.allocations || {}, ai, s.regime_data?.eth_price || 2690, s.performance || {});
 
@@ -716,7 +716,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     }
 
     async function emergencyPanic() {
-      if (!confirm('ATTENZIONE: Attivare il blocco di emergenza globale? Tutti i 6 bot verranno messi in PAUSA.')) return;
+      if (!confirm('ATTENZIONE: Attivare il blocco di emergenza globale? Tutti i 5 bot verranno messi in PAUSA.')) return;
       try {
         const res = await postCmd('/api/emergency_stop');
         if (!res.ok) { alert('Errore: ' + await cmdError(res)); return; }

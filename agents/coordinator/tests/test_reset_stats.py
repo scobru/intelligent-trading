@@ -93,7 +93,6 @@ def test_all_agents_reset_stats_preserves_bot_control(monkeypatch, tmp_path):
         "dca": ("snapshots", "operations"),
         "degen": ("open_positions", "account_snapshots", "swaps", "bot_operations", "errors"),
         "lp": ("lp_snapshots", "lp_operations"),
-        "neutral": ("snapshots", "operations", "errors"),
         "perp": ("open_positions", "account_snapshots", "bot_operations", "errors"),
         "yield": ("snapshots", "operations", "errors"),
     }

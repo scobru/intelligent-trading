@@ -6,7 +6,7 @@
 
 Agente autonomo per la fornitura attiva di **Liquidità Concentrata** su **Uniswap V3** (e compatibile Aerodrome Slipstream) su rete **Base (Chain ID 8453)** con monitoraggio continuo dell'**Impermanent Loss (IL)**, raccolta automatica delle commissioni e **riposizionamento (re-centering) dinamico** del range.
 
-Parte della suite di trading agent modulari per Base (`intelligent-trading-agent`, `intelligent-trading-agent-neutral`, `intelligent-trading-agent-degen`, `intelligent-trading-agent-yield`, `intelligent-trading-agent-dca`, `intelligent-trading-agent-lp`).
+Parte della suite di trading agent modulari per Base (`intelligent-trading-agent`, `intelligent-trading-agent-degen`, `intelligent-trading-agent-yield`, `intelligent-trading-agent-dca`, `intelligent-trading-agent-lp`).
 
 ---
 

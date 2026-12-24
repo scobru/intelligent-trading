@@ -133,7 +133,7 @@ class RegimeDetector:
         # 4. Mercato laterale a bassa volatilita' (Chop)
         elif vol_level == "LOW" and 40 <= fg_val <= 60:
             regime = "RANGE_CHOP"
-            rationale = f"Mercato in compressione e range laterale (|chg| <= 1.8%). Ottimale per fee LP Concentrato e Delta-Neutral."
+            rationale = f"Mercato in compressione e range laterale (|chg| <= 1.8%). Ottimale per fee LP Concentrato."
 
         # 5. Bilanciato standard
         else:

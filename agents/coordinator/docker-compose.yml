@@ -15,7 +15,6 @@ services:
       - PAPER_START_USDC=10000.0
       - AGENT_PERP_URL=http://ita-perp:3000
       - AGENT_YIELD_URL=http://ita-yield:3000
-      - AGENT_NEUTRAL_URL=http://ita-neutral:3000
       - AGENT_LP_URL=http://ita-lp:3000
       - AGENT_DCA_URL=http://ita-dca:3000
       - AGENT_DEGEN_URL=http://ita-degen:3000

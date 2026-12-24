@@ -1,6 +1,6 @@
 """
 Gas Balancer per rete Base (L2).
-Monitora costantemente il saldo di ETH nativo di tutti i sub-wallets dei 6 bot
+Monitora costantemente il saldo di ETH nativo di tutti i sub-wallets dei 5 bot
 e provvede al refuel automatico dal Master Treasury Wallet quando un agente scende sotto la riserva minima.
 """
 

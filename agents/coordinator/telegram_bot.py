@@ -64,7 +64,7 @@ def send_cycle_summary(snap: Dict[str, Any]) -> bool:
         f"🧭 *Regime:* `{regime}` (F&G: {fg_val}, {fg_label})",
         f"⚖️ *Delta Netto:* `${risk.get('net_delta_usd', 0.0):,.2f}` ({risk.get('net_delta_ratio', 0.0)*100:.1f}% Long)",
         "",
-        f"🤖 *Stato Strategie (6 Nodi):*"
+        f"🤖 *Stato Strategie (5 Nodi):*"
     ]
 
     for aid, a in agents.items():

@@ -1,6 +1,6 @@
 """
 Modulo AI Macro Strategist & Performance Optimizer.
-Analizza in tempo reale le performance dei 6 bot subordinati, il regime macroeconomico
+Analizza in tempo reale le performance dei 5 bot subordinati, il regime macroeconomico
 e le riserve di cassa per determinare dinamicamente:
 1. Quali strategie stanno performando meglio e quali peggio;
 2. Lo spostamento di capitale consigliato dalle strategie deboli a quelle vincenti;
@@ -55,14 +55,13 @@ def parse_strategy_json(text: str) -> Dict[str, Any]:
 class AiStrategist:
     # Etichette brevi per il system prompt (label di visualizzazione, non chiavi di config)
     _MIN_CAP_LABELS = {
-        "neutral": "Neutral (spot 1x + short perp, ora fermo)",
         "lp": "LP",
         "perp": "Perp (con leva)",
         "dca": "DCA",
         "degen": "Degen",
         "yield": "Yield",
     }
-    _MIN_CAP_ORDER = ["neutral", "lp", "perp", "dca", "degen", "yield"]
+    _MIN_CAP_ORDER = ["lp", "perp", "dca", "degen", "yield"]
 
     def __init__(self):
         self.providers = config.LLM_PROVIDERS
@@ -201,7 +200,7 @@ class AiStrategist:
                     "role": "system",
                     "content": (
                         "Sei il Chief Investment Officer e Portfolio Manager dell'ecosistema di trading autonomo su Base L2. "
-                        "Analizza la situazione macro e la performance dei 6 bot subordinati (Perp, Yield, Neutral, LP, DCA, Degen). "
+                        "Analizza la situazione macro e la performance dei 5 bot subordinati (Perp, Yield, LP, DCA, Degen). "
                         "Il tuo obiettivo prioritario è proteggere il capitale, ottimizzare l'allocazione e far crescere il portafoglio. "
                         "IMPORTANTE: I bot con equity a $0 e 0 posizioni NON sono falliti né liquidati: sono nodi operativi appena avviati in attesa di primo finanziamento. "
                         "Se il regime lo consente, raccomanda di capitalizzarli attingendo dalla Master Treasury o dal surplus di strategie con peso in eccesso. "

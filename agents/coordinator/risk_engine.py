@@ -112,10 +112,6 @@ class RiskEngine:
                     # Dati della pool assenti: meta' della posizione e' tipicamente esposta all'asset volatile
                     net_long_usd += eq * 0.50
 
-            elif agent_id == "neutral":
-                # Delta neutral e' coperto (Spot long bilanciato da Short perp), Delta quasi zero
-                pass
-
             elif agent_id == "yield":
                 # USDC in lending o vault non ha esposizione al prezzo; i depositi in WETH, wstETH, ecc. si'
                 net_long_usd += float(st.get("paper_scale", 1.0)) * sum(

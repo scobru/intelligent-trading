@@ -73,7 +73,6 @@ class Treasury:
                 k: v for k, v in {
                     "yield": 3500.0,
                     "dca": 2500.0,
-                    "neutral": 1500.0,
                     "lp": 1500.0,
                     "perp": 700.0,
                     "degen": 300.0,

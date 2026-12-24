@@ -56,7 +56,7 @@ if not MASTER_WALLET_ADDRESS and MASTER_PRIVATE_KEY:
 USDC_ADDRESS = os.getenv("USDC_ADDRESS", "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913")
 WETH_ADDRESS = os.getenv("WETH_ADDRESS", "0x4200000000000000000000000000000000000006")
 
-# --- I 6 Agenti Subordinati ---
+# --- I 5 Agenti Subordinati ---
 AGENTS = {
     "perp": {
         "id": "perp",
@@ -79,17 +79,6 @@ AGENTS = {
         "icon": "🌱",
         "type": "passive_earn",
         "description": "Lending e vault a basso rischio (Aave, Compound, Morpho, ERC-4626)"
-    },
-    "neutral": {
-        "id": "neutral",
-        "name": "Delta Neutral Carry",
-        "repo": "intelligent-trading-agent-neutral",
-        "url": os.getenv("AGENT_NEUTRAL_URL", "http://localhost:3003"),
-        "wallet": os.getenv("AGENT_NEUTRAL_WALLET", ""),
-        "color": "#8b5cf6",  # Viola
-        "icon": "⚖️",
-        "type": "arbitrage",
-        "description": "Funding rate carry (fermo: manca una piattaforma per gli short)"
     },
     "lp": {
         "id": "lp",
@@ -154,46 +143,41 @@ def get_agent_private_key(agent_id: str) -> str:
 REGIME_TARGET_WEIGHTS = {
     # Mercato neutrale / standard: Degen motore di crescita principale, DCA accumulo e Perp direzionale
     "BALANCED": {
-        "degen": 0.35,     # 35% motore di crescita speculativo (altcoin/meme screening GoPlus)
-        "dca": 0.25,       # 25% accumulo asset primari (WETH/CBTC)
-        "neutral": 0.15,   # 15% funding rate carry (attivo solo se portafoglio capiente >= $1000)
-        "lp": 0.15,        # 15% fee AMM (attivo solo se portafoglio capiente >= $350)
-        "perp": 0.10,      # 10% direzionale a leva
+        "degen": 0.41,     # 41% motore di crescita speculativo (altcoin/meme screening GoPlus)
+        "dca": 0.29,       # 29% accumulo asset primari (WETH/CBTC)
+        "lp": 0.18,        # 18% fee AMM (attivo solo se portafoglio capiente >= $350)
+        "perp": 0.12,      # 12% direzionale a leva
         "yield": 0.00      # 0% lending (disattivato per micro-capitali, sostituito da degen)
     },
     # Trend rialzista confermato / Greed
     "BULL_MOMENTUM": {
-        "degen": 0.35,     # 35% momentum su memecoin/altcoin
-        "perp": 0.25,      # 25% leva e trend follower su BTC/ETH
-        "dca": 0.15,       # 15% accumulo continuo
-        "lp": 0.15,
-        "neutral": 0.10,
+        "degen": 0.39,     # 39% momentum su memecoin/altcoin
+        "perp": 0.28,      # 28% leva e trend follower su BTC/ETH
+        "dca": 0.17,       # 17% accumulo continuo
+        "lp": 0.16,
         "yield": 0.00
     },
     # Mercato ribassista / Paura / Panic
     "BEAR_PANIC": {
-        "dca": 0.65,       # 65% acquisto del dip a sconto moltiplicato
+        "dca": 0.87,       # 87% acquisto del dip a sconto moltiplicato
         "degen": 0.00,     # 0%: in panic l'allocator non finanzia degen (vedi capital_allocator)
-        "neutral": 0.25,   # Arbitraggio funding (se finanziabile)
-        "perp": 0.10,      # Solo coperture / short
+        "perp": 0.13,      # Solo coperture / short
         "lp": 0.00,        # Zero LP per evitare impermanent loss
         "yield": 0.00
     },
     # Mercato laterale a bassa volatilità (Chop)
     "RANGE_CHOP": {
-        "degen": 0.25,     # 25% breakout trading
-        "dca": 0.20,       # 20% accumulo range
-        "neutral": 0.25,   # Cattura funding costante
-        "lp": 0.25,        # Fee di trading su Uniswap V3 nei range stretti
-        "perp": 0.05,
+        "degen": 0.33,     # 33% breakout trading
+        "dca": 0.27,       # 27% accumulo range
+        "lp": 0.33,        # Fee di trading su Uniswap V3 nei range stretti
+        "perp": 0.07,
         "yield": 0.00
     },
     # Shock improvviso di volatilità / Cigno nero
     "HIGH_VOLATILITY": {
-        "dca": 0.50,       # 50% acquisto a forte sconto
-        "degen": 0.25,     # 25% cattura rimbalzi post-liquidazione
-        "neutral": 0.15,
-        "perp": 0.10,      # Minima leva protetta
+        "dca": 0.59,       # 59% acquisto a forte sconto
+        "degen": 0.29,     # 29% cattura rimbalzi post-liquidazione
+        "perp": 0.12,      # Minima leva protetta
         "lp": 0.00,        # LP ritira immediatamente le posizioni
         "yield": 0.00
     }
@@ -214,9 +198,8 @@ REBALANCE_THRESHOLD_PCT = _f("REBALANCE_THRESHOLD_PCT", 5.0)
 
 # --- Soglie Minime Operative per Agente (USD) ---
 # Se il capitale allocato o disponibile è inferiore alla soglia minima operativa,
-# il bot non può piazzare ordini (es. Neutral richiede >= $150 per spot 1x e short perp con nozionale >= $70).
+# il bot non può piazzare ordini (es. LP sotto i $50).
 AGENT_MIN_VIABLE_CAPITAL = {
-    "neutral": _f("MIN_VIABLE_NEUTRAL_USD", 150.0), # Spot 1x ($70) + Margine short ($35) + buffer
     "lp": _f("MIN_VIABLE_LP_USD", 50.0),            # Concentrated LP + recentering fees
     "yield": _f("MIN_VIABLE_YIELD_USD", 50.0),      # Lending ha senso solo sopra $50
     "perp": _f("MIN_VIABLE_PERP_USD", 15.0),        # Margine minimo $10 sul bot, piu' fee e swap

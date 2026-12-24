@@ -6,17 +6,16 @@
 
 Agente centrale di **orchestrazione strategica, allocazione del capitale e gestione del rischio globale** per la famiglia di bot su rete **Base (Chain ID 8453)**.
 
-Il Coordinator connette e governa i 6 agenti specializzati dell'ecosistema, modulando dinamicamente il capitale in base ai regimi macroeconomici di mercato e proteggendo il portafoglio tramite controlli di rischio consolidati.
+Il Coordinator connette e governa i 5 agenti specializzati dell'ecosistema, modulando dinamicamente il capitale in base ai regimi macroeconomici di mercato e proteggendo il portafoglio tramite controlli di rischio consolidati.
 
 ---
 
-## 🌟 La Suite Completa dei 6 Nodi Subordinati
+## 🌟 La Suite Completa dei 5 Nodi Subordinati
 
 | Agente | Strategia Primaria | Focus di Rischio | Protocolli Base |
 |---|---|---|---|
 | [intelligent-trading-agent](https://github.com/scobru/intelligent-trading-agent) | **Perpetual direzionale** con leva | Alto / Trend & Momentum | Aave V3, Uniswap V3 |
 | [intelligent-trading-agent-yield](https://github.com/scobru/intelligent-trading-agent-yield) | **Rendimento passivo** su lending/vault | Minimo / Capitale parcheggiato | Aave V3, Morpho, Moonwell, ERC-4626 |
-| [intelligent-trading-agent-neutral](https://github.com/scobru/intelligent-trading-agent-neutral) | **Delta-Neutral Funding carry** | Basso / Cash & Carry | Uniswap V3 (Spot); fermo, manca una piattaforma per gli short |
 | [intelligent-trading-agent-lp](https://github.com/scobru/intelligent-trading-agent-lp) | **Liquidità concentrata AMM** | Medio / Fee harvesting & IL | Uniswap V3 NonfungiblePositionManager |
 | [intelligent-trading-agent-dca](https://github.com/scobru/intelligent-trading-agent-dca) | **DCA & Rebalancing** ponderato | Medio-basso / Accumulo WETH/BTC | Uniswap V3 con Fear & Greed multiplier |
 | [intelligent-trading-agent-degen](https://github.com/scobru/intelligent-trading-agent-degen) | **Spot speculativo / Meme** | Molto alto / Asimmetrico | Uniswap V3 con screening GoPlus Security |
@@ -29,7 +28,7 @@ Il Coordinator connette e governa i 6 agenti specializzati dell'ecosistema, modu
 Classifica in tempo reale le condizioni macro del mercato crypto:
 * **`BULL_MOMENTUM`**: Sentiment Greed ($\ge 68$) e trend positivo $\rightarrow$ incrementa budget su Perp (25%) e Degen (15%).
 * **`BEAR_PANIC`**: Extreme Fear ($\le 26$) o crolli $\rightarrow$ 50% parcheggiato in Yield passivo, 30% al DCA sui cali, 0% Degen/LP.
-* **`RANGE_CHOP`**: Bassa volatilità e lateralizzazione $\rightarrow$ massimizza il budget di LP Concentrato (30%) e Funding Carry (25%).
+* **`RANGE_CHOP`**: Bassa volatilità e lateralizzazione $\rightarrow$ massimizza il budget di LP Concentrato (33%).
 * **`HIGH_VOLATILITY`**: Shock o oscillazioni estreme $\rightarrow$ 65% in Yield protetto, ritiro immediato della liquidità LP per azzerare l'Impermanent Loss.
 * **`BALANCED`**: Mercato equilibrato standard $\rightarrow$ pesi conservativi proporzionati.
 
@@ -50,7 +49,7 @@ Classifica in tempo reale le condizioni macro del mercato crypto:
 ### 5. Control Plane: Master Dashboard & Telegram Bot
 * **Web Dashboard unificata** (`http://localhost:3000`):
   * Vista consolidata Net Worth e PnL 24h.
-  * Grid con lo stato in tempo reale, equity, gas e link diretti ai 6 agenti.
+  * Grid con lo stato in tempo reale, equity, gas e link diretti ai 5 agenti.
   * Matrice target vs reale con barre di scostamento (drift).
   * Grafico storico dell'equity curve.
   * Pulsanti interattivi: *Esegui ciclo ora*, *Emergency Stop*, *Avvia singolo agente*.
@@ -62,7 +61,7 @@ Classifica in tempo reale le condizioni macro del mercato crypto:
 
 ```
 intelligent-trading-agent-coordinator/
-├── config.py              # Configurazioni di rete, URL dei 6 bot, parametri di rischio
+├── config.py              # Configurazioni di rete, URL dei 5 bot, parametri di rischio
 ├── coordinator.py         # Loop principale dell'orchestratore (orologio dei cicli)
 ├── agent_client.py        # Client HTTP per dialogare con /api/status e /api/run dei bot
 ├── regime_detector.py     # Classificatore macro: Fear & Greed, trend BTC/ETH, volatilità
