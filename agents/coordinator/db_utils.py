@@ -196,6 +196,15 @@ def get_recent_snapshots(limit: int = 100) -> List[Dict[str, Any]]:
     conn.close()
     return list(reversed(rows))
 
+def get_last_snapshot_details() -> Dict[str, Any]:
+    """Contenuto completo dell'ultimo snapshot, {} se non ce ne sono."""
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT details_json FROM portfolio_snapshots ORDER BY id DESC LIMIT 1;").fetchone()
+        return json.loads(row["details_json"] or "{}") if row else {}
+    finally:
+        conn.close()
+
 def get_recent_operations(limit: int = 50) -> List[Dict[str, Any]]:
     conn = get_connection()
     cur = conn.cursor()

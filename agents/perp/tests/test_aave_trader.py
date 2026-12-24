@@ -270,3 +270,12 @@ def test_paper_uses_the_same_leverage_caps(tmp_path):
     assert trader("a").execute_signal(order(portion=0.5))["leverage"] == pytest.approx(2.24, abs=0.01)
     res = trader("b").execute_signal(order(portion=0.5, side="short"))
     assert res["leverage"] == pytest.approx(1.083, abs=0.01) and res["margin_usd"] == 500
+
+
+def test_watchdog_heartbeat_shows_position_and_stop(chain):
+    import watchdog
+    t = chain()
+    assert "nessuna posizione" in watchdog.heartbeat(t)
+    t.execute_signal(order())
+    line = watchdog.heartbeat(t)
+    assert "ETH long" in line and str(t.get_account_status()["open_positions"][0]["stop_loss_price"]) in line

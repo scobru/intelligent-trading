@@ -5,15 +5,28 @@ traccia il Drawdown a 24h e innesca arresti di sicurezza (Circuit Breakers) in c
 """
 
 import logging
+import statistics
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
 import db_utils
 import config
 
 logger = logging.getLogger(__name__)
 
+# Gli agenti riportano l'ultimo saldo salvato (DCA e Yield ogni ora): dopo un trasferimento
+# l'importo puo' mancare, o essere contato due volte, fino al loro ciclo successivo.
+TRANSFER_SETTLE_MINUTES = 90
+BASELINE_SNAPSHOTS = 9  # ~2,5 ore: la mediana ignora fino a 4 snapshot sbagliati
+
 class RiskEngine:
     def __init__(self):
         self.max_drawdown_24h_pct = config.MAX_PORTFOLIO_DRAWDOWN_24H_PCT
+
+    @staticmethod
+    def _recent_transfers_usd() -> float:
+        since = (datetime.now(timezone.utc) - timedelta(minutes=TRANSFER_SETTLE_MINUTES)).isoformat()
+        return sum(float(op["amount"]) for op in db_utils.get_recent_operations()
+                   if op["asset"] == "USDC" and op["status"] == "SUCCESS" and op["created_at"] >= since)
 
     def evaluate_portfolio_risk(
         self,
@@ -104,8 +117,9 @@ class RiskEngine:
         ath_usd = total_equity
 
         if snapshots:
-            oldest_24h = snapshots[0]
-            start_equity = float(oldest_24h.get("total_net_worth_usd", total_equity))
+            # Mediana, non il solo snapshot piu' vecchio: se quello era gonfiato, 24h dopo sembra una perdita
+            oldest = snapshots[:max(1, min(BASELINE_SNAPSHOTS, len(snapshots) // 4))]
+            start_equity = statistics.median(float(s["total_net_worth_usd"]) for s in oldest)
             pnl_24h_usd = total_equity - start_equity
             pnl_24h_pct = (pnl_24h_usd / start_equity * 100.0) if start_equity > 0 else 0.0
 
@@ -116,7 +130,11 @@ class RiskEngine:
 
         # Circuit Breaker Trigger
         circuit_breaker = False
-        if pnl_24h_pct < -self.max_drawdown_24h_pct:
+        in_transit_usd = self._recent_transfers_usd() if pnl_24h_pct < -self.max_drawdown_24h_pct else 0.0
+        if in_transit_usd > 0:
+            warnings.append(f"⚠️ PnL 24h {pnl_24h_pct:.2f}% con ${in_transit_usd:.2f} trasferiti da poco: "
+                            f"il circuit breaker li considera ancora in arrivo.")
+        if pnl_24h_usd + in_transit_usd < -self.max_drawdown_24h_pct / 100.0 * (total_equity - pnl_24h_usd):
             circuit_breaker = True
             warnings.append(
                 f"🚨 CIRCUIT BREAKER ATTIVATO: Drawdown 24h pari a {pnl_24h_pct:.2f}% "

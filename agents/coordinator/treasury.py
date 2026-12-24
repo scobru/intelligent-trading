@@ -114,8 +114,21 @@ class Treasury:
         with open(self.paper_file, "w", encoding="utf-8") as f:
             json.dump(state, f, indent=2)
 
-    def get_treasury_balances(self, eth_price: float = 0.0) -> Dict[str, float]:
-        """Ritorna i saldi di cassa centrali (USDC ed ETH) della Master Treasury, con controvalore USD."""
+    def _read_balance(self, label: str, read) -> Optional[float]:
+        """Lettura on-chain con 3 tentativi; None se falliscono tutti (0 sembrerebbe una perdita)."""
+        for attempt in range(3):
+            try:
+                return float(read())
+            except Exception as e:
+                logger.error("Errore lettura %s Master Wallet (tentativo %d/3): %s", label, attempt + 1, e)
+                if attempt < 2:
+                    time.sleep(2)
+        return None
+
+    def get_treasury_balances(self, eth_price: float = 0.0) -> Dict[str, Any]:
+        """Ritorna i saldi di cassa centrali (USDC ed ETH) della Master Treasury, con controvalore USD.
+        Se l'RPC non risponde usa gli ultimi saldi noti e segna `stale`."""
+        stale = False
         if config.PAPER_TRADING:
             pst = self.get_paper_state()
             eth_bal = 1.5  # ETH simulato abbondante per gas
@@ -126,18 +139,16 @@ class Treasury:
 
             if self.master_address and Web3.is_address(self.master_address):
                 c_addr = Web3.to_checksum_address(self.master_address)
-                try:
-                    eth_wei = self.w3.eth.get_balance(c_addr)
-                    eth_bal = float(Web3.from_wei(eth_wei, "ether"))
-                except Exception as e:
-                    logger.error("Errore lettura ETH Master Wallet: %s", e)
+                eth_read = self._read_balance(
+                    "ETH", lambda: Web3.from_wei(self.w3.eth.get_balance(c_addr), "ether"))
+                usdc_read = self._read_balance(
+                    "USDC", lambda: self.usdc_contract.functions.balanceOf(c_addr).call() / 1e6
+                ) if self.usdc_contract else 0.0
 
-                if self.usdc_contract:
-                    try:
-                        raw_usdc = self.usdc_contract.functions.balanceOf(c_addr).call()
-                        usdc_bal = float(raw_usdc) / 1e6
-                    except Exception as e:
-                        logger.error("Errore lettura USDC Master Wallet: %s", e)
+                stale = eth_read is None or usdc_read is None
+                last = (db_utils.get_last_snapshot_details().get("treasury") or {}) if stale else {}
+                eth_bal = float(last.get("eth") or 0.0) if eth_read is None else eth_read
+                usdc_bal = float(last.get("usdc") or 0.0) if usdc_read is None else usdc_read
 
         eth_usd = round(eth_bal * eth_price, 2) if eth_price > 0 else 0.0
         total_usd = round(usdc_bal + eth_usd, 2)
@@ -147,7 +158,8 @@ class Treasury:
             "usdc": round(usdc_bal, 2),
             "eth_price": round(eth_price, 2),
             "eth_usd": eth_usd,
-            "total_usd": total_usd
+            "total_usd": total_usd,
+            "stale": stale
         }
 
     def _broadcast(self, raw_tx, timeout: int = 120) -> str:

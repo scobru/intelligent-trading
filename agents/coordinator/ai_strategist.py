@@ -21,6 +21,35 @@ import db_utils
 logger = logging.getLogger(__name__)
 
 TIMEOUT_SECONDS = 12.0
+MAX_ATTEMPTS = 2
+RETRY_BUDGET_SECONDS = 60.0  # il timeout vale per singola lettura: una risposta lenta puo' durare minuti
+
+
+def _is_real_text(value: Any) -> bool:
+    """False per testo vuoto, "..." o i segnaposto dello schema copiati dal prompt."""
+    return (isinstance(value, str) and len(re.sub(r"[\W_]", "", value)) >= 10
+            and not re.search(r"\(max \d+ caratteri\)", value))
+
+
+def parse_strategy_json(text: str) -> Dict[str, Any]:
+    """
+    Ultimo oggetto JSON completo con un briefing vero. I modelli aggiungono testo o graffe
+    prima e dopo il JSON, o ripetono lo schema del prompt prima della risposta.
+    """
+    decoder = json.JSONDecoder()
+    found, pos = None, text.find("{")
+    while pos != -1:
+        try:
+            obj, end = decoder.raw_decode(text, pos)
+        except ValueError:
+            end = pos + 1
+        else:
+            if _is_real_text(obj.get("market_briefing")) and _is_real_text(obj.get("reallocation_rationale")):
+                found = obj
+        pos = text.find("{", end)
+    if found is None:
+        raise ValueError(f"nessun JSON utilizzabile in: {text[:150]}")
+    return found
 
 class AiStrategist:
     # Etichette brevi per il system prompt (label di visualizzazione, non chiavi di config)
@@ -193,45 +222,30 @@ class AiStrategist:
                 {"role": "user", "content": prompt}
             ],
             "temperature": 0.2,
+            "response_format": {"type": "json_object"},
             "max_tokens": 4000  # 1000 truncated the JSON with reasoning models
         }
 
-        try:
-            resp = requests.post("https://openrouter.ai/api/v1/chat/completions", headers=headers, json=payload, timeout=TIMEOUT_SECONDS)
-            if resp.status_code == 200:
+        started = time.monotonic()
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            try:
+                resp = requests.post("https://openrouter.ai/api/v1/chat/completions", headers=headers, json=payload, timeout=TIMEOUT_SECONDS)
+                if resp.status_code != 200:
+                    raise ValueError(f"OpenRouter API error (status {resp.status_code}): {resp.text[:200]}")
                 data = resp.json()
-                choices = data.get("choices", [])
+                choices = data.get("choices") or []
                 if not choices:
-                    logger.warning("Risposta OpenRouter priva di choices: %s", data)
-                    return None
-
-                msg = choices[0].get("message", {})
-                raw_txt = msg.get("content") or msg.get("reasoning") or ""
-                if not raw_txt:
-                    logger.warning("Messaggio OpenRouter vuoto o nullo: %s", msg)
-                    return None
-
-                raw_txt = str(raw_txt).strip()
-                # Rimuove eventuali tag <think>...</think> (DeepSeek R1 / Qwen)
-                raw_txt = re.sub(r"<think>.*?</think>", "", raw_txt, flags=re.DOTALL).strip()
-                # Pulizia eventuale markdown ```json ... ```
-                raw_txt = re.sub(r"^```[a-zA-Z]*\n?", "", raw_txt)
-                raw_txt = re.sub(r"\n?```$", "", raw_txt).strip()
-
-                # Tenta prima il parsing diretto
-                try:
-                    return json.loads(raw_txt)
-                except Exception:
-                    # Cerca il blocco { ... } tramite regex
-                    match = re.search(r"\{.*\}", raw_txt, re.DOTALL)
-                    if match:
-                        return json.loads(match.group(0))
-                    raise ValueError(f"Impossibile estrarre JSON da: {raw_txt[:150]}")
-            else:
-                logger.warning("OpenRouter API error (status %d): %s", resp.status_code, resp.text[:200])
-        except Exception as exc:
-            logger.warning("Chiamata OpenRouter non riuscita: %s. Uso fallback quantitativo.", exc)
-
+                    raise ValueError(f"risposta priva di choices: {str(data)[:200]}")
+                # "reasoning" non si usa: e' il ragionamento del modello, non la risposta
+                content = (choices[0].get("message") or {}).get("content")
+                if not content:
+                    raise ValueError(f"risposta vuota (finish_reason={choices[0].get('finish_reason')})")
+                return parse_strategy_json(re.sub(r"<think>.*?</think>", "", str(content), flags=re.DOTALL))
+            except Exception as exc:
+                logger.warning("Chiamata OpenRouter non riuscita (tentativo %d/%d): %s", attempt, MAX_ATTEMPTS, exc)
+            if time.monotonic() - started > RETRY_BUDGET_SECONDS:
+                break
+        logger.warning("OpenRouter senza risposta utilizzabile: uso fallback quantitativo.")
         return None
 
     def analyze_and_optimize(
