@@ -180,6 +180,7 @@ class PositionTracker:
             "amount0": round(amt0, 6),
             "amount1": round(amt1, 2),
             "fees_collected_usd": round(fees_usd, 2),
+            "uncollected_fees_usd": round(float(pos.get("uncollected_fees_usd", 0.0)), 2),
             "net_pnl_usd": round(net_pnl_usd, 2),
             "net_pnl_pct": round(net_pnl_pct, 2),
             "is_strictly_in_range": is_strictly_in_range,

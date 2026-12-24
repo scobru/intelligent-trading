@@ -238,6 +238,15 @@ class TestLpManager(unittest.TestCase):
         self.assertFalse(new_status["needs_mint"])
         self.assertTrue(new_status["position"]["is_strictly_in_range"])
 
+    def test_collected_fees_do_not_trigger_another_collect(self):
+        self.manager.execute_action(self.manager.plan_action(self.manager.get_status()), self.manager.get_status())
+        self.manager.paper.active_position["uncollected_fees_usd"] = 15.0
+        self.manager.execute_action({"operation": "collect_fees"}, self.manager.get_status())
+        status = self.manager._compute_status()
+        self.assertGreaterEqual(status["total_fees_collected_usd"], 15.0)
+        self.assertEqual(status["position"]["uncollected_fees_usd"], 0.0)
+        self.assertFalse(status["needs_collect"])
+
     def test_plan_hold_when_in_range(self):
         # Prima mint
         self.manager.execute_action({"operation": "mint", "price": 2500.0}, self.manager.get_status())

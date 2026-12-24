@@ -38,6 +38,10 @@ def run_cycle(manager: LpManager, agent: LpAgent, notifier: TelegramNotifier) ->
     if db_utils.is_bot_paused():
         pinfo = db_utils.get_pause_info()
         logger.info("⏸️ Bot LP in stato di PAUSA (%s). Ciclo ignorato.", pinfo.get("reason", "Pausa attiva"))
+        # In pausa non si opera, ma la posizione continua a cambiare valore: dashboard e coordinator lo leggono da qui
+        status = manager.get_status()
+        if status and not status.get("error"):
+            db_utils.log_snapshot(status)
         return
 
     logger.info("--- Inizio ciclo LP (Modalità: %s) ---", "PAPER" if config.PAPER_TRADING else ("DRY_RUN" if config.DRY_RUN else "LIVE"))

@@ -85,8 +85,54 @@ def init_db() -> None:
     """)
 
     conn.commit()
+    try:
+        _repair_degen_gas(conn)
+    except Exception as exc:
+        conn.rollback()
+        logger.error("Correzione storico Degen non riuscita: %s", exc)
     conn.close()
     logger.info("Database SQLite coordinator inizializzato: %s", config.SQLITE_DB_PATH)
+
+def _repair_degen_gas(conn: sqlite3.Connection) -> None:
+    """Una volta sola: toglie dallo storico live il gas ETH di Degen, contato sia nell'equity sia nel
+    net worth. Senza, il primo ciclo con i valori corretti sembrerebbe una perdita nelle 24 ore."""
+    conn.execute("BEGIN IMMEDIATE")  # coordinator e dashboard avviano init_db insieme
+    if conn.execute("PRAGMA user_version").fetchone()[0] >= 1:
+        conn.rollback()
+        return
+    rows = conn.execute("""
+        SELECT a.id, a.snapshot_id, a.equity_usd, p.details_json
+        FROM agent_snapshots a JOIN portfolio_snapshots p ON p.id = a.snapshot_id
+        WHERE a.agent_id = 'degen' AND a.online = 1 AND a.equity_usd > 0 ORDER BY a.id
+    """)
+    fixes = []
+    for r in rows:
+        try:
+            raw = json.loads(r["details_json"])["agents"]["degen"]["raw"]
+            if raw["meta"]["mode"] == "paper":
+                continue
+            equity = float(raw["usdc_balance"]) + float(raw["tokens_value_usd"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if r["equity_usd"] - equity > 0.005:
+            fixes.append((equity, r["equity_usd"] - equity, r["id"], r["snapshot_id"]))
+    for equity, gas, agent_row, snapshot_id in fixes:
+        conn.execute("UPDATE agent_snapshots SET equity_usd = ? WHERE id = ?", (equity, agent_row))
+        conn.execute("UPDATE portfolio_snapshots SET total_net_worth_usd = total_net_worth_usd - ? WHERE id = ?",
+                     (gas, snapshot_id))
+    latest = conn.execute("SELECT id, total_net_worth_usd, details_json FROM portfolio_snapshots "
+                          "ORDER BY id DESC LIMIT 1").fetchone()
+    if fixes and latest["id"] == fixes[-1][3]:
+        # The dashboard shows this one until the next cycle
+        details = json.loads(latest["details_json"])
+        details["agents"]["degen"]["equity_usd"] = fixes[-1][0]
+        details["total_net_worth_usd"] = latest["total_net_worth_usd"]
+        conn.execute("UPDATE portfolio_snapshots SET details_json = ? WHERE id = ?", (json.dumps(details), latest["id"]))
+    conn.execute("PRAGMA user_version = 1")
+    conn.commit()
+    if fixes:
+        logger.info("Storico corretto: gas ETH di Degen tolto da %d snapshot.", len(fixes))
+
 
 def save_portfolio_snapshot(data: Dict[str, Any]) -> int:
     """Salva uno snapshot globale e gli stati individuali dei bot."""
@@ -220,72 +266,58 @@ def get_recent_errors(limit: int = 20) -> List[Dict[str, Any]]:
     conn.close()
     return rows
 
-def get_agents_historical_pnl() -> Dict[str, Dict[str, Any]]:
-    """Calcola PnL e variazione percentuale dell'equity per ciascun agente.
+def _agent_series(conn: sqlite3.Connection) -> Dict[str, List[Any]]:
+    """Per agente, (created_at, equity) dal primo snapshot finanziato. Gli snapshot offline valgono
+    $0 per mancanza di dati, non per una perdita: restano fuori."""
+    series: Dict[str, List[Any]] = {}
+    for r in conn.execute("SELECT agent_id, online, created_at, equity_usd FROM agent_snapshots ORDER BY id ASC;"):
+        rows = series.setdefault(r["agent_id"], [])
+        equity = float(r["equity_usd"] or 0.0)
+        if r["online"] and (rows or equity > 0):
+            rows.append((r["created_at"], equity))
+    return series
 
-    La baseline è il primo snapshot con equity > 0 (prima del finanziamento l'equity è 0
-    e la percentuale non sarebbe calcolabile). I trasferimenti USDC eseguiti dopo la
-    baseline (depositi/prelievi del coordinator) vengono sottratti, così il PnL riflette
-    solo il rendimento reale. Se non esiste una baseline valida, pnl_pct è None (N/A).
-    """
+
+def _usdc_transfers(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
+    return [dict(r) for r in conn.execute("""
+        SELECT created_at, from_agent, to_agent, amount FROM rebalance_operations
+        WHERE status IN ('SUCCESS', 'SIMULATED') AND asset = 'USDC' ORDER BY id ASC;
+    """)]
+
+
+def _flow_adjusted_pnl(aid: str, rows: List[Any], transfers: List[Dict[str, Any]], ref: int = 0) -> Dict[str, Any]:
+    """PnL tra rows[ref] e l'ultimo snapshot, al netto dei trasferimenti. Ogni snapshot riflette gia' i
+    trasferimenti precedenti: contano solo quelli successivi al riferimento.
+    La percentuale e' sul massimo capitale versato insieme: sui soli flussi netti un bot finanziato e poi
+    svuotato divide per quasi zero, sulla somma degli ingressi lo stesso capitale conta piu' volte."""
+    start_ts, start_eq = rows[ref]
+    end_ts, end_eq = rows[-1]
+    net = peak = 0.0
+    for t in transfers:
+        if start_ts < t["created_at"] <= end_ts:
+            net += float(t["amount"]) * ((t["to_agent"] == aid) - (t["from_agent"] == aid))
+            peak = max(peak, net)
+    pnl = end_eq - start_eq - net
+    base = start_eq + peak
+    return {"pnl_usd": round(pnl, 2), "pnl_pct": round(pnl / base * 100.0, 2) if base > 0 else 0.0,
+            "net_flows_usd": round(net, 2)}
+
+
+def get_agents_historical_pnl() -> Dict[str, Dict[str, Any]]:
+    """Rendimento totale di ciascun agente dal primo finanziamento, al netto dei trasferimenti.
+    Senza una baseline valida pnl_pct e' None (N/A)."""
     conn = get_connection()
-    cur = conn.cursor()
     performance: Dict[str, Dict[str, Any]] = {}
     try:
-        cur.execute("SELECT DISTINCT agent_id FROM agent_snapshots;")
-        agent_ids = [r["agent_id"] for r in cur.fetchall()]
-        for aid in agent_ids:
-            cur.execute(
-                "SELECT id, created_at, equity_usd FROM agent_snapshots "
-                "WHERE agent_id = ? AND equity_usd > 0 ORDER BY id ASC LIMIT 1;", (aid,))
-            first_row = cur.fetchone()
-            cur.execute(
-                "SELECT id, created_at, equity_usd FROM agent_snapshots WHERE agent_id = ? ORDER BY id DESC LIMIT 1;",
-                (aid,))
-            last_row = cur.fetchone()
-
-            if not first_row or not last_row:
-                performance[aid] = {
-                    "initial_equity_usd": 0.0,
-                    "current_equity_usd": round(float(last_row["equity_usd"] or 0.0), 2) if last_row else 0.0,
-                    "net_flows_usd": 0.0,
-                    "pnl_usd": 0.0,
-                    "pnl_pct": None,
-                    "snapshots_count": 0,
-                }
-                continue
-
-            initial_eq = float(first_row["equity_usd"])
-            current_eq = float(last_row["equity_usd"] or 0.0)
-
-            cur.execute(
-                "SELECT COUNT(*) AS cnt FROM agent_snapshots WHERE agent_id = ? AND id >= ?;",
-                (aid, first_row["id"]))
-            snaps_count = int(cur.fetchone()["cnt"] or 1)
-
-            if last_row["id"] <= first_row["id"]:
-                net_flows = 0.0
-            else:
-                # Each snapshot already reflects the transfers made before it: count only later ones.
-                cur.execute(
-                    "SELECT COALESCE(SUM(CASE WHEN to_agent = ? THEN amount ELSE 0 END), 0) "
-                    "     - COALESCE(SUM(CASE WHEN from_agent = ? THEN amount ELSE 0 END), 0) AS net "
-                    "FROM rebalance_operations "
-                    "WHERE asset = 'USDC' AND status IN ('SUCCESS', 'SIMULATED') "
-                    "  AND created_at > ? AND created_at <= ?;",
-                    (aid, aid, first_row["created_at"], last_row["created_at"]))
-                net_flows = float(cur.fetchone()["net"] or 0.0)
-
-            diff_usd = current_eq - initial_eq - net_flows
-            invested = initial_eq + max(net_flows, 0.0)
-            diff_pct = (diff_usd / invested * 100.0) if invested > 0.0 else None
+        transfers = _usdc_transfers(conn)
+        for aid, rows in _agent_series(conn).items():
+            pnl = (_flow_adjusted_pnl(aid, rows, transfers) if rows
+                   else {"pnl_usd": 0.0, "pnl_pct": None, "net_flows_usd": 0.0})
             performance[aid] = {
-                "initial_equity_usd": round(initial_eq, 2),
-                "current_equity_usd": round(current_eq, 2),
-                "net_flows_usd": round(net_flows, 2),
-                "pnl_usd": round(diff_usd, 2),
-                "pnl_pct": round(diff_pct, 2) if diff_pct is not None else None,
-                "snapshots_count": snaps_count,
+                "initial_equity_usd": round(rows[0][1], 2) if rows else 0.0,
+                "current_equity_usd": round(rows[-1][1], 2) if rows else 0.0,
+                "snapshots_count": len(rows),
+                **pnl,
             }
     except Exception as exc:
         logger.debug("Errore calcolo PnL storico agenti: %s", exc)
@@ -295,53 +327,19 @@ def get_agents_historical_pnl() -> Dict[str, Dict[str, Any]]:
 
 
 def get_agents_adjusted_performance(window_hours: float = 24.0) -> Dict[str, Dict[str, Any]]:
-    """
-    Rendimento per agente al netto dei trasferimenti di capitale (rebalance/sweep USDC eseguiti on-chain).
-
-    PnL = equity finale - equity iniziale - flussi netti (entrate - uscite). Ogni snapshot riflette i
-    trasferimenti avvenuti prima del suo timestamp (il coordinator rilegge gli agenti dopo averli eseguiti),
-    quindi contano i flussi tra lo snapshot di riferimento e quello finale.
-    Ritorna, per ogni agente, il rendimento totale (dal primo snapshot) e quello sulla finestra `window_hours`.
-    """
+    """Come get_agents_historical_pnl, con in piu' il rendimento sulla finestra `window_hours`.
+    Gli agenti mai finanziati non compaiono."""
     conn = get_connection()
-    cur = conn.cursor()
     result: Dict[str, Dict[str, Any]] = {}
     try:
-        cur.execute("SELECT agent_id, created_at, equity_usd FROM agent_snapshots ORDER BY id ASC;")
-        series: Dict[str, List[Any]] = {}
-        for r in cur.fetchall():
-            series.setdefault(r["agent_id"], []).append((r["created_at"], float(r["equity_usd"] or 0.0)))
-
-        cur.execute("""
-            SELECT created_at, from_agent, to_agent, amount FROM rebalance_operations
-            WHERE status IN ('SUCCESS', 'SIMULATED') AND asset = 'USDC' ORDER BY id ASC;
-        """)
-        ops = [dict(r) for r in cur.fetchall()]
-
-        def _perf(aid: str, rows: List[Any], ref_idx: int) -> Dict[str, float]:
-            last_idx = len(rows) - 1
-            if last_idx <= ref_idx:
-                return {"pnl_usd": 0.0, "pnl_pct": 0.0}
-            ref_eq = rows[ref_idx][1]
-            lo = rows[ref_idx][0]
-            hi = rows[last_idx][0]
-            inflow = outflow = 0.0
-            for o in ops:
-                if not (lo < o["created_at"] <= hi):
-                    continue
-                if o["to_agent"] == aid:
-                    inflow += float(o["amount"])
-                if o["from_agent"] == aid:
-                    outflow += float(o["amount"])
-            pnl = rows[last_idx][1] - ref_eq - inflow + outflow
-            base = ref_eq + inflow
-            return {"pnl_usd": round(pnl, 2), "pnl_pct": round(pnl / base * 100.0, 2) if base > 0 else 0.0}
-
+        transfers = _usdc_transfers(conn)
         cutoff = (datetime.now(timezone.utc) - timedelta(hours=window_hours)).isoformat()
-        for aid, rows in series.items():
-            total = _perf(aid, rows, 0)
+        for aid, rows in _agent_series(conn).items():
+            if not rows:
+                continue
+            total = _flow_adjusted_pnl(aid, rows, transfers)
             ref = next((i for i in range(len(rows) - 1, -1, -1) if rows[i][0] <= cutoff), 0)
-            win = _perf(aid, rows, ref)
+            win = _flow_adjusted_pnl(aid, rows, transfers, ref)
             result[aid] = {
                 "pnl_usd": total["pnl_usd"], "pnl_pct": total["pnl_pct"],
                 "pnl_window_usd": win["pnl_usd"], "pnl_window_pct": win["pnl_pct"],

@@ -75,13 +75,11 @@ class DcaManager:
             try:
                 balances[sym] = self.client.balance_of_float(meta["address"])
             except Exception as exc:
-                logger.warning(f"Errore recupero saldo per {sym}: {exc}")
-                balances[sym] = 0.0
+                raise BaseChainError(f"Saldo {sym} non leggibile: {exc}") from exc
         try:
             balances["ETH"] = self.client.eth_balance()
         except Exception as exc:
-            logger.warning(f"Errore recupero saldo ETH: {exc}")
-            balances["ETH"] = 0.0
+            raise BaseChainError(f"Saldo ETH non leggibile: {exc}") from exc
         return balances
 
     def _build_status(self, balances: Dict[str, float], prices: Dict[str, float],

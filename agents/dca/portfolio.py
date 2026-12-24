@@ -15,6 +15,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 import config
+import db_utils
 from base_client import BaseClient
 from uniswap import UniswapV3
 
@@ -114,6 +115,18 @@ class PortfolioTracker:
                     prices[sym] = price
             except Exception as exc:
                 logger.warning("Prezzo %s non disponibile: %s", sym, exc)
+
+        missing = [sym for sym in config.KNOWN_ASSETS if sym not in prices]
+        if missing:
+            # Senza prezzo un token detenuto varrebbe $0: finto crollo del portafoglio e pesi sballati
+            # shortcut: nessun limite di eta', da aggiungere se un asset resta a lungo senza rotta
+            last = (db_utils.fetch_latest_status() or {}).get("prices") or {}
+            for sym in missing:
+                if last.get(sym):
+                    logger.warning("Prezzo %s assente: uso l'ultimo salvato ($%.6g)", sym, float(last[sym]))
+                    prices[sym] = float(last[sym])
+            if "WETH" in prices:
+                prices.setdefault("ETH", prices["WETH"])
 
         return prices
 

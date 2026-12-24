@@ -280,13 +280,13 @@ class LpManager:
         # Condizioni operative
         needs_mint = not pos_eval.get("has_position")
         needs_recenter = pos_eval.get("needs_recenter", False)
-        uncoll_fees = float(pos_eval.get("fees_collected_usd", 0.0))
+        uncoll_fees = float(pos_eval.get("uncollected_fees_usd", 0.0))
         needs_collect = config.AUTO_COLLECT_FEES and (uncoll_fees >= config.MIN_FEE_COLLECT_USD)
 
         # Calcolo Equity Complessiva (wallet + LP attiva reale)
         pos_val = float(pos_eval.get("current_lp_value_usd", 0.0) if pos_eval.get("has_position") else 0.0)
-        u_bal = float(balances.get("USDC", 0.0) or 0.0)
-        w_bal = float(balances.get("WETH", 0.0) or 0.0) * price
+        u_bal = float(balances.get(self.token1_symbol, 0.0) or 0.0)
+        w_bal = float(balances.get(self.token0_symbol, 0.0) or 0.0) * price
         total_eq = float(paper_summary.get("total_equity_usd", 0.0)) if paper_summary else (u_bal + w_bal + pos_val)
 
         status = {
@@ -325,8 +325,8 @@ class LpManager:
 
         if status.get("needs_mint"):
             bals = status.get("balances", {})
-            u_bal = float(bals.get("USDC", 0.0) or 0.0)
-            w_bal = float(bals.get("WETH", 0.0) or 0.0) * price
+            u_bal = float(bals.get(self.token1_symbol, 0.0) or 0.0)
+            w_bal = float(bals.get(self.token0_symbol, 0.0) or 0.0) * price
             total_liquid = u_bal + w_bal
             min_cap = getattr(config, "MIN_LP_CAPITAL_USD", 5.0)
 
@@ -362,8 +362,8 @@ class LpManager:
             return {
                 "operation": "collect_fees",
                 "price": price,
-                "amount_usd": pos.get("fees_collected_usd", 0.0),
-                "reason": f"Riscossione commissioni accumulate (${pos.get('fees_collected_usd', 0.0):.2f})",
+                "amount_usd": pos.get("uncollected_fees_usd", 0.0),
+                "reason": f"Riscossione commissioni accumulate (${pos.get('uncollected_fees_usd', 0.0):.2f})",
             }
 
         return {

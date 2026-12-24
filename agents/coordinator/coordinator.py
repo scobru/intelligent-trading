@@ -66,7 +66,9 @@ class Coordinator:
                 val = float(prices.get(key) or 0.0)
                 if val > 0:
                     return val
-            if float(raw.get("current_price") or 0.0) > 0:
+            # LP: the pool may not be WETH, and on RPC errors its price is a placeholder
+            token0 = (raw.get("pool") or {}).get("token0") or "WETH"
+            if token0 == "WETH" and not raw.get("error") and float(raw.get("current_price") or 0.0) > 0:
                 return float(raw["current_price"])
             for ind in raw.get("indicators") or []:
                 if isinstance(ind, dict) and str(ind.get("ticker") or "").upper() == "ETH":
@@ -270,6 +272,13 @@ class Coordinator:
                 treasury_eth=treasury_bals.get("eth", 0.0),
                 eth_price=eth_price
             )
+            # Same for shares and drift; the actions stay the ones just executed
+            alloc_plan["allocations"] = self.capital_allocator.compute_allocation_plan(
+                regime=regime,
+                agents_status=agents_status,
+                treasury_cash_usd=treasury_bals.get("usdc", 0.0),
+                dynamic_weights=ai_report.get("dynamic_weights")
+            )["allocations"]
 
         if config.PAPER_TRADING:
             self._sync_zero_allocation_pauses(agents_status)

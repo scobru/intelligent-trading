@@ -244,7 +244,7 @@ function renderKpi(d) {
   const pnl = d.meta?.paper?.pnl_usd;
   $('total-sub').innerHTML = d.meta?.mode === 'paper' && pnl != null
     ? `<span class="${cls(pnl)}">${signedUsd(pnl)}</span> dall'inizio (paper)`
-    : `USDC ${usd(d.usdc_balance)} • ETH ${Number(d.eth_balance || 0).toFixed(4)}`;
+    : `USDC ${usd(d.usdc_balance)} • token ${usd(d.tokens_value_usd)} • gas escluso`;
   const pos = d.positions || [];
   $('npos').textContent = pos.length;
   const approved = (d.screening || []).filter(s => s.approved).length;
@@ -460,15 +460,17 @@ def get_db_data():
             mode = "paper" if payload.get("paper_trading") else ("dry_run" if snap["dry_run"] else "live")
             data["meta"]["mode"] = mode
             data["meta"]["updated_at"] = snap["created_at"]
-            if mode == "paper":
-                if snap["usdc_balance"] is not None and snap["tokens_value_usd"] is not None:
-                    op_total = float(snap["usdc_balance"]) + float(snap["tokens_value_usd"])
-                    data["balance"] = op_total
-                    data["total_value"] = op_total
-                    payload["total_value_usd"] = op_total
+            # Older snapshots stored a balance_usd that included the gas ETH: rebuild it from its parts
+            if snap["usdc_balance"] is not None and snap["tokens_value_usd"] is not None:
+                op_total = float(snap["usdc_balance"]) + float(snap["tokens_value_usd"])
+                data["balance"] = op_total
+                data["total_value"] = op_total
+                payload["total_value_usd"] = op_total
+                if mode == "paper":
                     p_init = float((payload.get("paper") or {}).get("initial_usdc") or 0.0)
                     if p_init > 0:
                         payload["pnl_since_start_usd"] = op_total - p_init
+            if mode == "paper":
                 data["meta"]["paper"] = _paper_meta(payload)
             if snap["eth_balance"] is not None:
                 eth = float(snap["eth_balance"])
@@ -503,9 +505,8 @@ def get_db_data():
         # 2. Storico saldo (ultimi 200 snapshot; collassa duplicati nello stesso minuto)
         cur.execute("SELECT created_at, balance_usd, usdc_balance, tokens_value_usd FROM account_snapshots ORDER BY id DESC LIMIT 200;")
         history = []
-        is_paper_mode = data["meta"].get("mode") == "paper"
         for r in reversed(cur.fetchall()):
-            if is_paper_mode and r["usdc_balance"] is not None and r["tokens_value_usd"] is not None:
+            if r["usdc_balance"] is not None and r["tokens_value_usd"] is not None:
                 tot_val = float(r["usdc_balance"]) + float(r["tokens_value_usd"])
             else:
                 tot_val = float(r["balance_usd"])

@@ -45,6 +45,11 @@ def run_cycle():
     if db_utils.is_bot_paused():
         pinfo = db_utils.get_pause_info()
         print(f"⏸️ Bot Degen in stato di PAUSA ({pinfo.get('reason', 'Pausa attiva')}). Ciclo ignorato.")
+        # In pausa non si opera, ma i token continuano a cambiare valore: dashboard e coordinator lo leggono da qui
+        try:
+            db_utils.log_account_status(SpotTrader(client=BaseClient()).get_account_status())
+        except Exception as exc:
+            print(f"[db_utils] snapshot in pausa non salvato: {exc}")
         return None
 
     print(f"🚀 Avvio Degen Trading Agent su Base (wallet: {config.WALLET_ADDRESS})")

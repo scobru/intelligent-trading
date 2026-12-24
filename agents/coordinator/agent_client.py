@@ -204,24 +204,19 @@ class AgentClient:
             res["balance_usd"] = bal
             res["equity_usd"] = float(raw.get("total_value_usd", 0.0) or bal)
             assets = raw.get("portfolio", {}).get("assets", {}) if isinstance(raw.get("portfolio"), dict) else {}
-            pos_list = [v for k, v in assets.items() if float(v.get("value_usd", 0.0)) > 1.0]
+            pos_list = [v for k, v in assets.items() if k != "USDC" and float(v.get("value_usd", 0.0)) > 1.0]
             res["positions"] = pos_list
             res["positions_count"] = len(pos_list)
 
         elif agent_id == "degen":
             # intelligent-trading-agent-degen
             # Chiavi: total_value, balance, usdc_balance, tokens_value_usd, positions
-            bal = float(raw.get("usdc_balance", 0.0) or raw.get("balance", 0.0) or 0.0)
-            is_paper = meta.get("mode") == "paper" or bool(raw.get("paper_trading"))
-            if is_paper and raw.get("tokens_value_usd") is not None and raw.get("usdc_balance") is not None:
-                # In paper mode, total_value includes virtual gas ETH; operational equity is USDC + tokens
-                tot = float(raw.get("usdc_balance") or 0.0) + float(raw.get("tokens_value_usd") or 0.0)
-            else:
-                tot = float(raw.get("total_value", 0.0) or raw.get("balance", 0.0) or bal)
-                if is_paper and raw.get("eth_balance") is not None:
-                    eth_px = float(wallet_info.get("eth_usd") or 0.0)
-                    if eth_px > 0 and tot > eth_px:
-                        tot -= eth_px
+            usdc, tokens = raw.get("usdc_balance"), raw.get("tokens_value_usd")
+            tot = float(raw.get("total_value", 0.0) or raw.get("balance", 0.0) or 0.0)
+            bal = float(usdc) if usdc is not None else tot
+            if usdc is not None and tokens is not None:
+                # Gas ETH stays out: the risk engine adds it for every agent
+                tot = float(usdc) + float(tokens)
             res["balance_usd"] = bal
             res["equity_usd"] = tot
             pos = raw.get("positions", [])
