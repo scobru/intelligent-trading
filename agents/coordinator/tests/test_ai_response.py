@@ -52,18 +52,20 @@ def test_retries_once_then_gives_up_and_ignores_reasoning(monkeypatch):
 
 
 @pytest.mark.parametrize("first", [TimeoutError("Read timed out"), reply(content=""), reply(content="boh")])
-def test_switches_to_gemini(monkeypatch, first):
-    # Even when OpenRouter alone used up the whole retry budget
+def test_switches_to_openrouter(monkeypatch, first):
+    # Even when Gemini alone used up the whole retry budget
     monkeypatch.setattr("ai_strategist.RETRY_BUDGET_SECONDS", -1)
-    s, post = strategist(monkeypatch, [OPENROUTER, GEMINI], [first, reply(content=G)])
-    assert s._call_llm("x") == (GOOD, GEMINI)
-    sent = post.call_args
-    assert sent.args[0] == "https://gem/chat/completions"
-    assert sent.kwargs["headers"]["Authorization"] == "Bearer k2"
-    assert sent.kwargs["json"]["model"] == "m2" and "temperature" not in sent.kwargs["json"]
+    s, post = strategist(monkeypatch, [GEMINI, OPENROUTER], [first, reply(content=G)])
+    assert s._call_llm("x") == (GOOD, OPENROUTER)
+    gemini, openrouter = post.call_args_list
+    assert gemini.args[0] == "https://gem/chat/completions"
+    assert gemini.kwargs["headers"]["Authorization"] == "Bearer k2"
+    assert gemini.kwargs["json"]["model"] == "m2" and "temperature" not in gemini.kwargs["json"]
+    assert openrouter.args[0] == "https://or/chat/completions"
+    assert openrouter.kwargs["headers"]["Authorization"] == "Bearer k1"
 
 
 def test_report_names_the_provider_that_answered(monkeypatch):
-    s, _ = strategist(monkeypatch, [OPENROUTER, GEMINI], [reply(content=""), reply(content=G)])
+    s, _ = strategist(monkeypatch, [GEMINI, OPENROUTER], [reply(content=""), reply(content=G)])
     result = s.analyze_and_optimize({"regime": "BALANCED"}, {})
-    assert (result["source"], result["ai_engine"]) == ("gemini_ai", "Gemini (m2)")
+    assert (result["source"], result["ai_engine"]) == ("openrouter_ai", "OpenRouter (m1)")

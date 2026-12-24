@@ -1,7 +1,7 @@
 """
 Interfaccia di ragionamento AI per l'agente LP su Uniswap V3.
 
-Interroga l'LLM (OpenRouter, poi Gemini) per la classificazione del regime di mercato
+Interroga l'LLM (Gemini, poi OpenRouter) per la classificazione del regime di mercato
 e la modulazione dell'ampiezza del range di liquidita', con fallback
 immediato e deterministico alle regole matematiche di `lp_manager`.
 """
