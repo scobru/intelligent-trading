@@ -120,3 +120,31 @@ def test_degen_dashboard_scales_paper_status_and_strips_virtual_eth(tmp_path, mo
     assert res["meta"]["paper"]["pnl_usd"] == -18.0
     assert res["balance_history"][0]["total"] == 1782.0
 
+
+
+def test_live_total_excludes_gas_eth(tmp_path, monkeypatch):
+    from unittest.mock import MagicMock
+    import config
+    import dashboard
+    import db_utils
+    from wallet import Portfolio, PositionStore
+
+    client = MagicMock()
+    client.eth_balance.return_value = 0.003
+    client.balance_of_float.side_effect = lambda token: 20.0 if token.lower() == config.USDC.lower() else 0.0
+    uniswap = MagicMock()
+    uniswap.price_in_quote.return_value = 1500.0
+    snap = Portfolio(client, uniswap, PositionStore(str(tmp_path / "positions.json"))).onchain_snapshot()
+    assert snap["total_value_usd"] == 20.0
+    assert snap["eth_value_usd"] == 4.5
+
+    # Rows written before the fix still have the gas inside balance_usd
+    db_path = str(tmp_path / "degen.db")
+    monkeypatch.setattr(dashboard, "SQLITE_DB_PATH", db_path)
+    monkeypatch.setattr(db_utils, "SQLITE_DB_PATH", db_path)
+    db_utils.init_db()
+    db_utils.log_account_status({**snap, "dry_run": False, "total_value_usd": 24.5})
+    data = dashboard.get_db_data()
+    assert data["total_value"] == 20.0
+    assert data["balance_history"][0]["total"] == 20.0
+    assert data["meta"]["wallet"]["eth_usd"] == 4.5

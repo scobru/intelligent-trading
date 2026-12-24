@@ -125,13 +125,13 @@ class PositionTracker:
 
         # Calcolo quote attuali dei due token
         liquidity = int(pos.get("liquidity", 0))
-        sqrt_curr = lp_math.human_price_to_sqrt_price_x96(current_price)
         sqrt_a = lp_math.tick_to_sqrt_price_x96(tick_l)
         sqrt_b = lp_math.tick_to_sqrt_price_x96(tick_u)
 
         dec0 = int(pos.get("decimals0") or config.get_token_decimals(pos.get("token0", "WETH"), 18))
         dec1 = int(pos.get("decimals1") or config.get_token_decimals(pos.get("token1", "USDC"), 6))
 
+        sqrt_curr = lp_math.human_price_to_sqrt_price_x96(current_price, decimals0=dec0, decimals1=dec1)
         amt0_raw, amt1_raw = lp_math.get_amounts_for_liquidity(sqrt_curr, sqrt_a, sqrt_b, liquidity)
         amt0 = amt0_raw / (10 ** dec0)
         amt1 = amt1_raw / (10 ** dec1)
@@ -180,6 +180,7 @@ class PositionTracker:
             "amount0": round(amt0, 6),
             "amount1": round(amt1, 2),
             "fees_collected_usd": round(fees_usd, 2),
+            "uncollected_fees_usd": round(float(pos.get("uncollected_fees_usd", 0.0)), 2),
             "net_pnl_usd": round(net_pnl_usd, 2),
             "net_pnl_pct": round(net_pnl_pct, 2),
             "is_strictly_in_range": is_strictly_in_range,

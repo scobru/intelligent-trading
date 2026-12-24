@@ -238,6 +238,15 @@ class TestLpManager(unittest.TestCase):
         self.assertFalse(new_status["needs_mint"])
         self.assertTrue(new_status["position"]["is_strictly_in_range"])
 
+    def test_collected_fees_do_not_trigger_another_collect(self):
+        self.manager.execute_action(self.manager.plan_action(self.manager.get_status()), self.manager.get_status())
+        self.manager.paper.active_position["uncollected_fees_usd"] = 15.0
+        self.manager.execute_action({"operation": "collect_fees"}, self.manager.get_status())
+        status = self.manager._compute_status()
+        self.assertGreaterEqual(status["total_fees_collected_usd"], 15.0)
+        self.assertEqual(status["position"]["uncollected_fees_usd"], 0.0)
+        self.assertFalse(status["needs_collect"])
+
     def test_plan_hold_when_in_range(self):
         # Prima mint
         self.manager.execute_action({"operation": "mint", "price": 2500.0}, self.manager.get_status())
@@ -557,6 +566,222 @@ class TestResilienceAndFailover(unittest.TestCase):
             self.assertEqual(scaled_eq[0]["total_equity_usd"], 1500.0)
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+class FakeChain:
+    """Uniswap simulato: basta per seguire un NFT da mint a chiusura."""
+
+    def __init__(self, manager):
+        self.m = manager
+        self.price = 2500.0
+        self.wallet = {config.WETH: 0.0, config.USDC: 100.0}
+        self.nfts = {}
+        self.fees = 0.0
+        self.rpc_down = False
+        self.mints = 0
+        lp = manager.v3_lp = MagicMock()
+        lp.get_pool_address.return_value = "0xpool"
+        lp.get_pool_state.side_effect = lambda _: {
+            "sqrtPriceX96": lp_math.human_price_to_sqrt_price_x96(self.price),
+            "tick": lp_math.human_price_to_tick(self.price)}
+        lp.get_user_positions.side_effect = self._ids
+        lp.get_position_details.side_effect = lambda tid: dict(self.nfts[tid])
+        lp.get_uncollected_amounts.side_effect = lambda tid: (0, int(self._owed(tid) * 1e6))
+        lp.mint_position.side_effect = self._mint
+        lp.decrease_liquidity.side_effect = self._decrease
+        lp.collect_fees.side_effect = self._collect
+        manager.client.balance_of_float.side_effect = lambda a, *_: self.wallet[a]
+        manager.client.balance_of.side_effect = lambda a, *_: int(
+            self.wallet[a] * (1e18 if a == config.WETH else 1e6))
+        manager.client.eth_balance.return_value = 0.01
+        manager.uniswap = MagicMock()
+        manager.uniswap.best_route.side_effect = self._route
+        manager.uniswap.swap.side_effect = self._swap
+
+    def _ids(self, *_):
+        if self.rpc_down:
+            raise ConnectionError("rpc giu'")
+        return list(self.nfts)
+
+    def _owed(self, tid):
+        return self.nfts[tid]["tokensOwed1"] / 1e6 + (self.fees if self.nfts[tid]["liquidity"] else 0.0)
+
+    def _amounts(self, n):
+        a0, a1 = lp_math.get_amounts_for_liquidity(
+            lp_math.human_price_to_sqrt_price_x96(self.price), lp_math.tick_to_sqrt_price_x96(n["tickLower"]),
+            lp_math.tick_to_sqrt_price_x96(n["tickUpper"]), n["liquidity"])
+        return a0 / 1e18, a1 / 1e6
+
+    def _mint(self, token0, token1, fee, tick_lower, tick_upper, amount0_desired, amount1_desired):
+        self.mints += 1
+        liq = lp_math.get_liquidity_for_amounts(
+            lp_math.human_price_to_sqrt_price_x96(self.price), lp_math.tick_to_sqrt_price_x96(tick_lower),
+            lp_math.tick_to_sqrt_price_x96(tick_upper), amount0_desired, amount1_desired)
+        n = {"token0": token0, "token1": token1, "fee": fee, "tickLower": tick_lower, "tickUpper": tick_upper,
+             "liquidity": liq, "tokensOwed0": 0, "tokensOwed1": 0}
+        self.nfts[100 + self.mints] = n
+        a0, a1 = self._amounts(n)
+        self.wallet[config.WETH] -= a0
+        self.wallet[config.USDC] -= a1
+        return {"tx_hash": "0xmint"}
+
+    def _decrease(self, tid, liquidity):
+        a0, a1 = self._amounts(self.nfts[tid])
+        self.nfts[tid].update(liquidity=0, tokensOwed1=int((a0 * self.price + a1 + self.fees) * 1e6))
+        self.fees = 0.0
+
+    def _collect(self, tid):
+        self.wallet[config.USDC] += self._owed(tid)
+        self.nfts[tid]["tokensOwed1"] = 0
+        self.fees = 0.0
+        return {"tx_hash": "0xcollect"}
+
+    def _route(self, token_in, token_out, raw):
+        usd = raw / 1e18 * self.price if token_in == config.WETH else raw / 1e6
+        return MagicMock(token_in=token_in, token_out=token_out, raw=raw, amount_out=(
+            int(usd * 1e6) if token_out == config.USDC else int(usd / self.price * 1e18)))
+
+    def _swap(self, route, slippage_bps):
+        self.wallet[route.token_in] -= route.raw / (1e18 if route.token_in == config.WETH else 1e6)
+        self.wallet[route.token_out] += route.amount_out / (1e18 if route.token_out == config.WETH else 1e6)
+
+
+class TestLivePositionTracking(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        for target, value in (("config.POSITION_STATE_PATH", os.path.join(self.dir, "pos.json")),
+                              ("config.POOL_CONFIG_PATH", os.path.join(self.dir, "pool.json")),
+                              ("config.PAPER_TRADING", False), ("config.DRY_RUN", False),
+                              ("config.MIN_HOLD_HOURS_BEFORE_RECENTER", 0.0), ("lp_manager.time.sleep", MagicMock())):
+            p = patch(target, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.m = self._manager()
+        self.chain = FakeChain(self.m)
+
+    def _manager(self):
+        client = MagicMock()
+        client.address = "0x1111111111111111111111111111111111111111"
+        return LpManager(client)
+
+    def _cycle(self):
+        self.m._last_price_time = 0.0
+        st = self.m.get_status()
+        action = self.m.plan_action(st)
+        return action["operation"], self.m.execute_action(action, st)
+
+    def test_mint_is_recorded_and_not_repeated(self):
+        op, res = self._cycle()
+        self.assertEqual((op, res["status"]), ("mint", "success"))
+        self.assertEqual(self.m.tracker.active_position["token_id"], 101)
+        st = self.m.get_status()
+        self.assertTrue(st["position"]["has_position"])
+        self.assertGreater(st["position"]["current_lp_value_usd"], 80)
+        self.assertAlmostEqual(st["total_equity_usd"], 100, delta=0.1)
+        self.assertEqual(self._cycle()[0], "hold")
+        self.assertEqual(self.chain.mints, 1)
+
+    def test_position_is_found_again_after_losing_the_registry(self):
+        self._cycle()
+        self.m.tracker.set_active_position(None)
+        self.assertEqual(self._cycle()[0], "hold")
+        self.assertEqual(self.m.tracker.active_position["token_id"], 101)
+
+    def test_unreadable_chain_never_opens_a_second_position(self):
+        st = self.m.get_status()  # stato vecchio: needs_mint
+        self.m.execute_action(self.m.plan_action(st), st)
+        self.m.tracker.set_active_position(None)
+        self.chain.rpc_down = True
+        self.assertEqual(self.m.execute_action({"operation": "mint"}, st)["status"], "error")
+        self.assertTrue(self.m.get_status()["error"])
+        self.chain.rpc_down = False
+        self.assertEqual(self.m.execute_action({"operation": "mint"}, st)["status"], "skipped")
+        self.assertEqual(self.chain.mints, 1)
+
+    def test_live_fees_are_counted_and_collected(self):
+        self._cycle()
+        self.chain.fees = 20.0
+        self.assertAlmostEqual(self.m.get_status()["total_equity_usd"], 120, delta=0.1)
+        op, res = self._cycle()
+        self.assertEqual((op, res["status"]), ("collect_fees", "success"))
+        self.assertAlmostEqual(self.m.tracker.state["total_fees_collected_usd"], 20, places=2)
+        self.assertAlmostEqual(self.m.get_status()["total_equity_usd"], 120, delta=0.1)
+
+    def test_recenter_replaces_the_tracked_position(self):
+        self._cycle()
+        self.chain.price = 2000.0
+        self.chain.wallet[config.WETH] += self.chain.wallet[config.USDC] / 2000.0  # tutto in WETH
+        self.chain.wallet[config.USDC] = 0.0
+        op, res = self._cycle()
+        self.assertEqual((op, res["status"]), ("recenter", "success"))
+        self.assertEqual(self.m.tracker.active_position["token_id"], 102)
+        self.assertEqual(self.m.tracker.state["total_recenters"], 1)
+
+    def test_failed_reopen_is_reported_and_retried(self):
+        self._cycle()
+        self.chain.price = 2000.0
+        mint = self.m.v3_lp.mint_position.side_effect
+        self.m.v3_lp.mint_position.side_effect = RuntimeError("revert")
+        op, res = self._cycle()
+        self.assertEqual((op, res["status"]), ("recenter", "error"))
+        self.assertIsNone(self.m.tracker.active_position)
+        self.m.v3_lp.mint_position.side_effect = mint
+        self.assertEqual(self._cycle()[0], "mint")
+        self.assertEqual(self.m.tracker.active_position["token_id"], 102)
+
+    def test_withdrawn_capital_is_not_counted_as_fees(self):
+        self._cycle()
+        self.chain._decrease(101, None)  # ritirata, ma la riscossione era fallita
+        self.assertAlmostEqual(self.m.get_status()["total_equity_usd"], 100, delta=0.1)
+        self.m.release_funds()
+        self.assertEqual(self.m.tracker.state["total_fees_collected_usd"], 0.0)
+
+    def test_release_funds_closes_and_reports_failures(self):
+        self._cycle()
+        self.m.v3_lp.collect_fees.side_effect = RuntimeError("revert")
+        self.assertEqual(self.m.release_funds()["status"], "error")
+        self.m.v3_lp.collect_fees.side_effect = self.chain._collect
+        res = self.m.release_funds()
+        self.assertEqual(res["status"], "success")
+        self.assertAlmostEqual(res["usdc_balance"], 100, delta=0.1)
+        self.assertIsNone(self.m.tracker.active_position)
+        self.assertAlmostEqual(self.m.get_status()["total_equity_usd"], 100, delta=0.1)
+
+    def test_switch_pool_is_refused_with_an_open_position(self):
+        self._cycle()
+        self.assertEqual(self.m.switch_pool("WETH", "USDC", 3000)["status"], "error")
+        self.assertEqual(self.m.fee_tier, 500)
+
+    def test_paper_release_closes_the_position(self):
+        with patch("config.PAPER_TRADING", True), \
+                patch("config.PAPER_STATE_PATH", os.path.join(self.dir, "paper.json")):
+            m = self._manager()
+            m._cached_price, m._last_price_time = 2500.0, time.time() + 1000
+            st = m.get_status()
+            m.execute_action(m.plan_action(st), st)
+            before = m.get_status()["total_equity_usd"]
+            res = m.release_funds()
+            self.assertEqual(res["status"], "success")
+            self.assertAlmostEqual(res["usdc_balance"], before, delta=0.5)
+            self.assertFalse(m.get_status()["position"]["has_position"])
+
+
+class TestMintMinimums(unittest.TestCase):
+    def test_minimums_hold_when_price_moves_within_slippage(self):
+        tick_l, tick_u, _, _ = lp_math.calculate_range_ticks(2500.0, 8.0, 500)
+        a, b = lp_math.tick_to_sqrt_price_x96(tick_l), lp_math.tick_to_sqrt_price_x96(tick_u)
+        amount0, amount1 = 20 * 10 ** 15, 30 * 10 ** 6  # $50 e $30: rapporto diverso dal range
+        min0, min1 = lp_math.get_min_mint_amounts(
+            lp_math.human_price_to_sqrt_price_x96(2500.0), a, b, amount0, amount1, 50)
+        self.assertGreater(min0, 0)
+        self.assertGreater(min1, 0)
+        for price in (2488.0, 2495.0, 2500.0, 2506.0, 2512.0):
+            sqrt_p = lp_math.human_price_to_sqrt_price_x96(price)
+            used0, used1 = lp_math.get_amounts_for_liquidity(
+                sqrt_p, a, b, lp_math.get_liquidity_for_amounts(sqrt_p, a, b, amount0, amount1))
+            self.assertGreaterEqual(used0, min0)
+            self.assertGreaterEqual(used1, min1)
 
 
 if __name__ == "__main__":

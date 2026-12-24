@@ -350,7 +350,7 @@ function renderStatus(s) {
     $('range-status').className = 'badge b-bad';
   }
 
-  const uncoll = pos.fees_collected_usd || 0;
+  const uncoll = pos.uncollected_fees_usd || 0;
   const totFees = s.total_fees_collected_usd || 0;
   $('fees-val').textContent = usd(totFees + uncoll);
   const recenters = s.total_recenters || 0;
@@ -701,7 +701,7 @@ def _scale_lp_payload(st: Dict[str, Any], equity: Optional[list] = None) -> tupl
     u_bal = float(balances.get("USDC") or 0.0)
     w_bal = float(balances.get("WETH") or 0.0) * px
     pos_val = float(pos.get("current_lp_value_usd") or 0.0) if pos.get("has_position") else 0.0
-    uncoll = float(pos.get("fees_collected_usd") or 0.0) if pos.get("has_position") else 0.0
+    uncoll = float(pos.get("uncollected_fees_usd", pos.get("fees_collected_usd")) or 0.0) if pos.get("has_position") else 0.0
     raw_eq = float(p.get("total_equity_usd") or st.get("total_equity_usd") or 0.0)
     eth_val = float(balances.get("ETH") or 0.0) * px
     if balances and eth_val > 0 and raw_eq > 0 and abs((u_bal + w_bal + pos_val + uncoll + eth_val) - raw_eq) < 2.0:
@@ -1052,6 +1052,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 client = DashboardHandler.client or BaseClient()
                 manager = DashboardHandler.manager or LpManager(client)
                 res = manager.release_funds(target_usdc=target_amount)
+                st = manager.get_status()
+                if st and not st.get("error"):
+                    db_utils.log_snapshot(st)
                 self._send_json(200, res)
             except Exception as exc:
                 self._send_json(500, {"status": "error", "message": str(exc)})

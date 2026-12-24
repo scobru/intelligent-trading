@@ -131,9 +131,9 @@ def get_recent_snapshots(limit: int = 100) -> List[Dict[str, Any]]:
         init_db()
         with _connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM snapshots ORDER BY created_at ASC LIMIT ?", (limit,)
+                "SELECT * FROM snapshots ORDER BY id DESC LIMIT ?", (limit,)
             ).fetchall()
-            return [dict(r) for r in rows]
+            return [dict(r) for r in reversed(rows)]
     except Exception:
         return []
 

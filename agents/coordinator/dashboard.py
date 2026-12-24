@@ -485,7 +485,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         const pnlClass = !hasPnl ? 'neutral' : (pnlPct >= 0 ? 'profit' : 'loss');
         const pnlSign = pnlPct >= 0 ? '+' : '';
         const pnlIcon = !hasPnl ? '📊' : (pnlPct > 0 ? '📈' : (pnlPct < 0 ? '📉' : '➖'));
-        const pnlUsdSign = pnlUsd >= 0 ? '+' : '';
+        const pnlUsdSign = pnlUsd > 0 ? '+' : (pnlUsd < 0 ? '-' : '');
         const initialEq = a.initial_equity_usd ? ITA.usd(a.initial_equity_usd) : '--';
         const snapsCount = a.snapshots_count || 0;
         const pnlTooltip = hasPnl ? `Da ${initialEq} iniziale (${snapsCount} snapshot), al netto dei trasferimenti` : 'In attesa del primo finanziamento...';

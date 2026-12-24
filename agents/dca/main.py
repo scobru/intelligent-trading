@@ -47,6 +47,11 @@ def run_cycle():
     if db_utils.is_bot_paused():
         pinfo = db_utils.get_pause_info()
         logger.info("⏸️ Bot DCA in stato di PAUSA (%s). Ciclo ignorato.", pinfo.get("reason", "Pausa attiva"))
+        # In pausa non si opera, ma i token continuano a cambiare valore: dashboard e coordinator lo leggono da qui
+        try:
+            db_utils.log_snapshot(DcaManager(BaseClient()).get_status())
+        except Exception as exc:
+            print(f"[db_utils] snapshot in pausa non salvato: {exc}")
         return None
 
     print(f"🚀 Avvio DCA & Rebalancer Agent su Base (wallet: {config.WALLET_ADDRESS or 'paper'})")

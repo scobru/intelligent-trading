@@ -273,7 +273,8 @@ class Portfolio:
 
         holdings.sort(key=lambda h: h["value_usd"], reverse=True)
         eth_value = eth_balance * eth_price
-        total = usdc_balance + tokens_value + eth_value
+        # Gas ETH is reported apart (eth_value_usd): the coordinator adds it on its own, and it is not tradable
+        total = usdc_balance + tokens_value
 
         return {
             "wallet": self.client.address,

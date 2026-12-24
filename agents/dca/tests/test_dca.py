@@ -455,6 +455,21 @@ class TestBaseClientResilience(unittest.TestCase):
         self.assertEqual(sent_data["wallet"]["eth_usd"], 130.0)
         self.assertEqual(sent_data["wallet"]["extra"], [["USDC nel wallet", "$120.00"]])
 
+    def test_missing_price_keeps_last_saved_one(self):
+        uniswap = MagicMock()
+        uniswap.price_in_quote.side_effect = lambda token, *a, **k: 1500.0 if token == config.WETH else None
+        with patch("db_utils.fetch_latest_status", return_value={"prices": {"LINK": 12.0, "WETH": 1.0}}):
+            prices = PortfolioTracker(MagicMock(), uniswap).get_prices()
+        self.assertEqual(prices["LINK"], 12.0)
+        self.assertEqual(prices["WETH"], 1500.0)
+
+    def test_recent_snapshots_are_the_latest_in_time_order(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp, patch("config.SQLITE_DB_PATH", os.path.join(tmp, "t.db")):
+            for value in (1.0, 2.0, 3.0):
+                db_utils.log_snapshot({"total_value_usd": value})
+            self.assertEqual([s["total_value_usd"] for s in db_utils.get_recent_snapshots(2)], [2.0, 3.0])
+
     def test_paper_book_excludes_native_gas_eth_from_total_value(self):
         import tempfile
         import shutil

@@ -19,6 +19,8 @@ TRANSFER_SETTLE_MINUTES = 90
 BASELINE_SNAPSHOTS = 9  # ~2,5 ore: la mediana ignora fino a 4 snapshot sbagliati
 
 class RiskEngine:
+    STABLE_ASSETS = {"USDC", "USDBC", "USDT", "DAI", "EURC"}
+
     def __init__(self):
         self.max_drawdown_24h_pct = config.MAX_PORTFOLIO_DRAWDOWN_24H_PCT
 
@@ -76,8 +78,8 @@ class RiskEngine:
                 net_long_usd += crypto_val * float(st.get("paper_scale", 1.0))
 
             elif agent_id == "degen":
-                # Token spot meme/altcoin sono 100% Long
-                net_long_usd += eq
+                # Token spot meme/altcoin sono 100% Long; gli USDC liberi non hanno esposizione
+                net_long_usd += max(0.0, eq - float(st.get("balance_usd", 0.0) or 0.0))
 
             elif agent_id == "perp":
                 # Posizioni a leva su Aave: direzionali Long o Short
@@ -96,16 +98,29 @@ class RiskEngine:
                         net_short_usd += val
 
             elif agent_id == "lp":
-                # In Uniswap V3 LP, meta' della posizione e' tipicamente esposta all'asset volatile
-                net_long_usd += eq * 0.50
+                raw = st.get("raw") or {}
+                price = float(raw.get("current_price") or 0.0)
+                if price > 0:
+                    # Quantita' reale di token0, nella posizione e nel wallet
+                    pos = raw.get("position") or {}
+                    token0 = (raw.get("pool") or {}).get("token0") or "WETH"
+                    qty = float((raw.get("balances") or {}).get(token0) or 0.0)
+                    if pos.get("has_position"):
+                        qty += float(pos.get("amount0") or 0.0)
+                    net_long_usd += qty * price * float(st.get("paper_scale", 1.0))
+                else:
+                    # Dati della pool assenti: meta' della posizione e' tipicamente esposta all'asset volatile
+                    net_long_usd += eq * 0.50
 
             elif agent_id == "neutral":
                 # Delta neutral e' coperto (Spot long bilanciato da Short perp), Delta quasi zero
                 pass
 
             elif agent_id == "yield":
-                # USDC in lending o vault non ha esposizione al prezzo di BTC/ETH
-                pass
+                # USDC in lending o vault non ha esposizione al prezzo; i depositi in WETH, wstETH, ecc. si'
+                net_long_usd += float(st.get("paper_scale", 1.0)) * sum(
+                    float(p.get("value_usd") or 0.0) for p in pos_list
+                    if isinstance(p, dict) and str(p.get("asset") or "USDC").upper() not in self.STABLE_ASSETS)
 
         net_delta_usd = net_long_usd - net_short_usd
         net_delta_ratio = net_delta_usd / total_equity if total_equity > 0 else 0.0
