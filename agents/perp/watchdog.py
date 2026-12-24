@@ -9,6 +9,7 @@ import config
 import db_utils
 from aave_trader import AaveTrader
 
+HEARTBEAT_SECONDS = 3600
 SNAPSHOT_MAX_AGE_SECONDS = 1200  # oltre un ciclo (15 min) piu' la sua durata
 
 
@@ -25,12 +26,22 @@ def sync_snapshot(trader) -> bool:
     return True
 
 
+def heartbeat(trader) -> str:
+    """Riga periodica nel log: senza, un watchdog morto non si distingue da uno che non ha nulla da fare."""
+    positions = trader.get_account_status()["open_positions"]
+    if not positions:
+        return "attivo, nessuna posizione aperta"
+    return "; ".join(f"attivo su {p['symbol']} {p['side']}: prezzo {p['mark_price']}, stop {p['stop_loss_price']}, "
+                     f"HF {p['health_factor']}" for p in positions)
+
+
 def main():
     interval = config.WATCHDOG_INTERVAL_SECONDS
     if interval <= 0:
         print("[watchdog] disattivato (WATCHDOG_INTERVAL_SECONDS=0)")
         return
     print(f"[watchdog] attivo, controllo stop loss e health factor ogni {interval}s")
+    next_heartbeat = 0.0
     while True:
         try:
             trader = AaveTrader()
@@ -40,6 +51,9 @@ def main():
                       f"PnL ${closed['pnl_usd']}")
             if sync_snapshot(trader):
                 print("[watchdog] snapshot del conto riallineato alla chain")
+            if time.monotonic() >= next_heartbeat:
+                print(f"[watchdog] {heartbeat(trader)}")
+                next_heartbeat = time.monotonic() + HEARTBEAT_SECONDS
         except Exception as exc:
             print(f"[watchdog] errore: {exc}")
         time.sleep(interval)

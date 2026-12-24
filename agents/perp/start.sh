@@ -23,7 +23,11 @@ fi
 # 1c. Stop loss e health factor tra un ciclo e l'altro (in paper se ne occupa paper.py)
 WATCHDOG_PID=""
 if [ "${PAPER_TRADING:-false}" != "true" ]; then
-    python -u watchdog.py &
+    # Se muore (es. memoria esaurita) la posizione resterebbe senza stop loss: va riavviato
+    until python -u watchdog.py; do
+        echo "[watchdog] 🚨 terminato con errore, riavvio tra 10s"
+        sleep 10
+    done &
     WATCHDOG_PID=$!
 fi
 

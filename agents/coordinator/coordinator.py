@@ -107,6 +107,35 @@ class Coordinator:
                 logger.info("   -> %s di nuovo finanziato ($%.2f): ripreso.", aid.upper(), alloc)
                 self.agent_client.resume_agent(aid)
 
+    BREAKER_CONFIRM_SECONDS = 30
+
+    def _read_agents(self) -> Dict[str, Dict[str, Any]]:
+        """Stato degli agenti; per chi non risponde valgono gli ultimi saldi noti, non $0
+        (un agente in riavvio sembrerebbe una perdita e farebbe scattare il circuit breaker)."""
+        statuses = self.agent_client.get_all_statuses()
+        missing = [aid for aid, st in statuses.items()
+                   if not st.get("online") and not st.get("equity_usd") and not st.get("gas_eth")]
+        if missing:
+            last_agents = db_utils.get_last_snapshot_details().get("agents") or {}
+            for aid in missing:
+                last = last_agents.get(aid) or {}
+                for key in ("equity_usd", "balance_usd", "gas_eth", "positions", "positions_count", "raw", "paper_scale"):
+                    if key in last:
+                        statuses[aid][key] = last[key]
+                if last.get("equity_usd") or last.get("gas_eth"):
+                    logger.warning("   -> %s non risponde: uso gli ultimi saldi noti ($%.2f).",
+                                   aid.upper(), float(last.get("equity_usd") or 0.0))
+        return statuses
+
+    def _evaluate_risk(self, agents_status: Dict[str, Dict[str, Any]], treasury_bals: Dict[str, Any],
+                       eth_price: float) -> Dict[str, Any]:
+        return self.risk_engine.evaluate_portfolio_risk(
+            agents_status=agents_status,
+            treasury_cash_usd=treasury_bals.get("usdc", 0.0),
+            treasury_eth=treasury_bals.get("eth", 0.0),
+            eth_price=eth_price
+        )
+
     def run_cycle(self) -> Dict[str, Any]:
         """Esegue un ciclo completo di coordinamento e telemetria."""
         cycle_start = time.time()
@@ -116,7 +145,7 @@ class Coordinator:
 
         # 1. Recupero telemetria dai 6 agenti subordinati
         logger.info("1/8 Interrogazione dei %d agenti...", len(config.AGENTS))
-        agents_status = self.agent_client.get_all_statuses()
+        agents_status = self._read_agents()
         # Timestamp di misura delle equity pre-riallocazione (Step 7 scrive rebalance_operations dopo)
         cycle_ts = datetime.now(timezone.utc).isoformat()
         online_count = sum(1 for a in agents_status.values() if a.get("online"))
@@ -166,12 +195,20 @@ class Coordinator:
 
         # 5. Valutazione Rischio Globale, Delta Netto e Circuit Breaker
         logger.info("5/8 Valutazione del Rischio e Delta Netto (inclusi ETH fee di tutti i bot)...")
-        risk_data = self.risk_engine.evaluate_portfolio_risk(
-            agents_status=agents_status,
-            treasury_cash_usd=treasury_usdc,
-            treasury_eth=treasury_eth,
-            eth_price=eth_price
-        )
+        risk_data = self._evaluate_risk(agents_status, treasury_bals, eth_price)
+        if risk_data["circuit_breaker_active"]:
+            # Una lettura RPC sbagliata non e' una perdita: si ferma tutto solo se la seconda conferma
+            logger.warning("   -> Drawdown 24h %.2f%%: rileggo i saldi tra %ds prima di fermare i bot.",
+                           risk_data["pnl_24h_pct"], self.BREAKER_CONFIRM_SECONDS)
+            time.sleep(self.BREAKER_CONFIRM_SECONDS)
+            cycle_ts = datetime.now(timezone.utc).isoformat()
+            agents_status = self._read_agents()
+            treasury_bals = self.treasury.get_treasury_balances(eth_price=eth_price)
+            treasury_usdc = treasury_bals["usdc"]
+            risk_data = self._evaluate_risk(agents_status, treasury_bals, eth_price)
+            online_count = sum(1 for a in agents_status.values() if a.get("online"))
+            logger.warning("   -> Seconda lettura: treasury $%.2f; %s", treasury_bals["total_usd"],
+                           "; ".join(f"{aid.upper()} ${st['total_val_usd']:.2f}" for aid, st in agents_status.items()))
         logger.info("   -> Net Worth Totale: $%.2f (Fondi + Gas ETH: %.4f ETH) | PnL 24h: $%.2f (%.2f%%)",
                     risk_data["total_net_worth_usd"], risk_data.get("total_gas_eth", 0.0), risk_data["pnl_24h_usd"], risk_data["pnl_24h_pct"])
         logger.info("   -> Delta Netto: $%.2f (Ratio: %.1f%%) | Rischio: %s",
@@ -248,6 +285,8 @@ class Coordinator:
                 # An agent that is down or still starting reads as $0 and would be "funded".
                 logger.warning("   -> AUTO_REBALANCE sospeso: %d/%d agenti online, dati incompleti.",
                                online_count, len(config.AGENTS))
+            elif config.AUTO_REBALANCE and treasury_bals.get("stale"):
+                logger.warning("   -> AUTO_REBALANCE sospeso: saldi della Master Treasury non leggibili.")
             elif config.AUTO_REBALANCE and not risk_data["circuit_breaker_active"]:
                 logger.info("   -> AUTO_REBALANCE attivo. Esecuzione trasferimenti...")
                 for act in alloc_plan["actions"]:
@@ -262,14 +301,9 @@ class Coordinator:
             # allocations while the agent dashboards already show the new ones. The timestamp moves
             # too, so the PnL sees these transfers as already reflected in the snapshot equity.
             cycle_ts = datetime.now(timezone.utc).isoformat()
-            agents_status = self.agent_client.get_all_statuses()
+            agents_status = self._read_agents()
             treasury_bals = self.treasury.get_treasury_balances(eth_price=eth_price)
-            risk_data = self.risk_engine.evaluate_portfolio_risk(
-                agents_status=agents_status,
-                treasury_cash_usd=treasury_bals.get("usdc", 0.0),
-                treasury_eth=treasury_bals.get("eth", 0.0),
-                eth_price=eth_price
-            )
+            risk_data = self._evaluate_risk(agents_status, treasury_bals, eth_price)
 
         if config.PAPER_TRADING:
             self._sync_zero_allocation_pauses(agents_status)
