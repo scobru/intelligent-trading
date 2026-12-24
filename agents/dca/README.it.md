@@ -6,7 +6,7 @@
 
 Agente autonomo di **Dollar-Cost Averaging (DCA)** e **Ribilanciamento di Portafoglio** attivo su rete **Base (Chain ID 8453)** con integrazione **Uniswap V3**, modulazione dinamica tramite **Crypto Fear & Greed Index** e ragionamento assistito da **LLM (OpenRouter)**.
 
-Parte della suite di trading agent modulari per Base (`intelligent-trading-agent`, `intelligent-trading-agent-neutral`, `intelligent-trading-agent-degen`, `intelligent-trading-agent-yield`, `intelligent-trading-agent-dca`, `intelligent-trading-agent-lp`).
+Parte della suite di trading agent modulari per Base (`intelligent-trading-agent`, `intelligent-trading-agent-degen`, `intelligent-trading-agent-yield`, `intelligent-trading-agent-dca`, `intelligent-trading-agent-lp`).
 
 ---
 

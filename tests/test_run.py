@@ -11,6 +11,12 @@ def test_parse_strategies():
         run.parse_strategies("dca,moon")
 
 
+def test_retired_neutral_does_not_stop_the_other_bots():
+    assert run.parse_strategies("coordinator,perp,neutral,dca") == ["coordinator", "perp", "dca"]
+    with pytest.raises(SystemExit):
+        run.parse_strategies("neutral")
+
+
 def test_build_env_isolates_wallets_and_state():
     base = {
         "PRIVATE_KEY": "shared", "SQLITE_DB_PATH": "/x.db", "OPENROUTER_API_KEY": "k",

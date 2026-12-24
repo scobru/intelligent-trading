@@ -17,8 +17,8 @@ ROOT = Path(__file__).resolve().parent
 AGENTS_DIR = ROOT / "agents"
 
 # Dashboard ports match the coordinator's AGENT_<ID>_URL defaults.
-PORTS = {"coordinator": 3000, "perp": 3001, "yield": 3002, "neutral": 3003, "lp": 3004, "dca": 3005, "degen": 3006}
-INITIAL_PAPER_ALLOCS = {"yield": 3500, "dca": 2500, "neutral": 1500, "lp": 1500, "perp": 700, "degen": 300}
+PORTS = {"coordinator": 3000, "perp": 3001, "yield": 3002, "lp": 3004, "dca": 3005, "degen": 3006}
+INITIAL_PAPER_ALLOCS = {"yield": 3500, "dca": 2500, "lp": 1500, "perp": 700, "degen": 300}
 
 # Never inherited from the global env: each agent must get its own via AGENT_<ID>_<VAR>,
 # otherwise strategies would share a wallet or overwrite each other's state files.
@@ -30,8 +30,15 @@ PER_AGENT_ONLY = {
 }
 
 
+# Dropped from the suite: still listed in existing deploys, must not stop the other bots at startup.
+RETIRED = {"neutral"}
+
+
 def parse_strategies(raw):
     names = [s.strip().lower() for s in raw.split(",") if s.strip()]
+    for name in sorted(RETIRED.intersection(names)):
+        print(f"[run] {name} no longer exists, ignoring it: remove it from STRATEGIES", flush=True)
+    names = [n for n in names if n not in RETIRED]
     unknown = [n for n in names if n not in PORTS]
     if not names or unknown:
         raise SystemExit(f"STRATEGIES must list some of {sorted(PORTS)}; got {raw!r}")

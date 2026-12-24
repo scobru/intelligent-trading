@@ -2,7 +2,7 @@
 Dashboard web per l'agente LP a Liquidita' Concentrata su Base.
 
 Condivide il design system (Inter, JetBrains Mono, ITA helpers, Chart.js, badge e card)
-con gli altri agenti della suite (DCA, Yield, Neutral, Degen).
+con gli altri agenti della suite (DCA, Yield, Degen).
 """
 
 import datetime

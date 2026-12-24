@@ -29,7 +29,6 @@ is enforced in the executor's code and cannot be bypassed from the prompt.
 | [**perp**](https://github.com/scobru/intelligent-trading-agent-perp) | Directional long/short on BTC/ETH with leverage | High | Aave V3 + Uniswap V3 |
 | [**degen**](https://github.com/scobru/intelligent-trading-agent-degen) | Speculative spot on new tokens and memecoins | Very high | Uniswap V3, GoPlus security screening |
 | [**yield**](https://github.com/scobru/intelligent-trading-agent-yield) | Passive yield on lending markets and vaults, optional looping | Low | Aave V3, Morpho, Moonwell, Compound, ERC-4626 |
-| [**neutral**](https://github.com/scobru/intelligent-trading-agent-neutral) | Delta-neutral funding carry (long spot + short perp) | Low-medium | Uniswap V3; idle until a new venue for the short is chosen |
 | [**dca**](https://github.com/scobru/intelligent-trading-agent-dca) | DCA scaled by the Fear & Greed index, plus rebalancing | Medium-low | Uniswap V3 |
 | [**lp**](https://github.com/scobru/intelligent-trading-agent-lp) | Concentrated liquidity with range re-centering | Medium | Uniswap V3 |
 | [**coordinator**](https://github.com/scobru/intelligent-trading-agent-coordinator) | Control room: market regime, capital allocation, circuit breaker, gas | — | reads and commands the agents through their APIs |
@@ -41,9 +40,9 @@ is enforced in the executor's code and cannot be bypassed from the prompt.
                     │  circuit breaker · dashboard │
                     └──────────────┬───────────────┘
             /api/status · pause · resume · release_funds
-   ┌────────┬────────┬─────────────┼────────┬────────┬────────┐
-   ▼        ▼        ▼             ▼        ▼        ▼
-  perp    degen    yield        neutral    dca       lp
+   ┌────────┬────────┬─────────────┼────────┐
+   ▼        ▼        ▼             ▼        ▼
+  perp    degen    yield          dca       lp
 ```
 
 ## What they share
@@ -91,13 +90,13 @@ cp .env.example .env   # set STRATEGIES=coordinator,dca,lp and the keys
 docker compose up -d --build
 ```
 
-- `STRATEGIES`: any of `coordinator, perp, yield, neutral, lp, dca, degen`.
+- `STRATEGIES`: any of `coordinator, perp, yield, lp, dca, degen`.
 - Per-strategy settings use the prefix `AGENT_<ID>_`: `AGENT_DCA_PRIVATE_KEY`
   becomes `PRIVATE_KEY` for dca only. A global `PRIVATE_KEY` is ignored, so
   each strategy keeps its own wallet. Sub-agents never see other agents' keys.
 - Each strategy still runs its own `start.sh` as a separate process: one crash
   does not stop the others, and `run.py` restarts it after 30s.
-- Ports: coordinator 3000 (exposed), perp 3001, yield 3002, neutral 3003,
+- Ports: coordinator 3000 (exposed), perp 3001, yield 3002,
   lp 3004, dca 3005, degen 3006 (internal, the coordinator reads them).
 - State lives in the `/data/<id>` volume. On CapRover add a persistent
   directory with path `/data` (App Configs → Persistent Directories), otherwise

@@ -17,7 +17,6 @@ class CapitalAllocator:
         self.min_rebalance_usd = config.MIN_REBALANCE_USD
         self.rebalance_threshold_pct = config.REBALANCE_THRESHOLD_PCT
         self.min_viable_caps = getattr(config, "AGENT_MIN_VIABLE_CAPITAL", {
-            "neutral": 150.0,
             "lp": 50.0,
             "perp": 15.0,
             "degen": 15.0,
@@ -83,7 +82,7 @@ class CapitalAllocator:
         """
         Adatta i pesi target in base alle soglie minime di capitale operativo di ciascun bot.
         Se un bot riceverebbe un capitale inferiore alla sua soglia minima operativa
-        (es. Neutral < $150), e non ha posizioni attive né saldo sufficiente,
+        (es. LP < $50), e non ha posizioni attive né saldo sufficiente,
         il suo peso viene azzerato e ridistribuito proporzionalmente sulle altre strategie attive.
         I bot già operativi con posizioni aperte o saldo >= soglia (es. Perp) vengono mantenuti attivi.
         """

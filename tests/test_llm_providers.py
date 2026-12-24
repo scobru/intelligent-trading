@@ -16,7 +16,7 @@ spec.loader.exec_module(llm)
 
 def test_every_agent_has_the_same_copy():
     copies = list(AGENTS.glob("*/llm_providers.py"))
-    assert len(copies) == 7
+    assert len(copies) == 6
     assert {c.read_bytes() for c in copies} == {SOURCE.read_bytes()}
 
 

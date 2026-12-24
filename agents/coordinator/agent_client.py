@@ -1,5 +1,5 @@
 """
-Client HTTP per l'interazione con i 6 agenti subordinati.
+Client HTTP per l'interazione con i 5 agenti subordinati.
 Esegue query concorrenti agli endpoint /api/status e invia comandi di esecuzione via POST /api/run.
 Supporta fallback su file locali (SQLite/JSON) se un agent HTTP e' momentaneamente offline.
 """
@@ -164,17 +164,6 @@ class AgentClient:
             res["positions"] = pos
             res["positions_count"] = len(pos)
 
-        elif agent_id == "neutral":
-            # intelligent-trading-agent-neutral
-            # Chiavi: status.idle_usd, status.usdc_balance, status.total_value_usd, status.positions
-            bal = float(st.get("idle_usd", 0.0) or st.get("usdc_balance", 0.0) or raw.get("balance_usd", 0.0) or 0.0)
-            tot = float(st.get("total_value_usd", 0.0) or raw.get("total_value_usd", 0.0) or bal)
-            res["balance_usd"] = bal
-            res["equity_usd"] = tot
-            pos = st.get("positions", []) or raw.get("positions", [])
-            res["positions"] = pos
-            res["positions_count"] = len(pos)
-
         elif agent_id == "lp":
             # intelligent-trading-agent-lp
             # Chiavi: balances (USDC, WETH, ETH), position (current_lp_value_usd), current_price
@@ -317,7 +306,7 @@ class AgentClient:
                 pass
 
         # Verifica stato pausa da SQLite locale
-        db_candidates = ["trading.db", "yield_agent.db", "neutral_agent.db", "lp_agent.db", "dca_agent.db", "degen_agent.db"]
+        db_candidates = ["trading.db", "yield_agent.db", "lp_agent.db", "dca_agent.db", "degen_agent.db"]
         for db_name in db_candidates:
             db_file = repo_dir / db_name
             if db_file.exists():
@@ -334,7 +323,7 @@ class AgentClient:
                 break
 
     def get_all_statuses(self) -> Dict[str, Dict[str, Any]]:
-        """Recupera contemporaneamente lo stato di tutti i 6 agenti in parallelo."""
+        """Recupera contemporaneamente lo stato di tutti i 5 agenti in parallelo."""
         statuses = {}
         with ThreadPoolExecutor(max_workers=6) as executor:
             futures = {
@@ -387,7 +376,7 @@ class AgentClient:
             return {"status": "error", "message": str(exc)}
 
     def trigger_all_runs(self) -> Dict[str, Any]:
-        """Triggera l'esecuzione su tutti i 6 agenti."""
+        """Triggera l'esecuzione su tutti i 5 agenti."""
         results = {}
         for agent_id in self.agents_config.keys():
             results[agent_id] = self.trigger_agent_run(agent_id)

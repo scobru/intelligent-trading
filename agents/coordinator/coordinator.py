@@ -145,7 +145,7 @@ class Coordinator:
         logger.info("🚀 AVVIO CICLO COORDINATORE MASTER (Base L2)")
         logger.info("==================================================================")
 
-        # 1. Recupero telemetria dai 6 agenti subordinati
+        # 1. Recupero telemetria dai 5 agenti subordinati
         logger.info("1/8 Interrogazione dei %d agenti...", len(config.AGENTS))
         agents_status = self._read_agents()
         # Timestamp di misura delle equity pre-riallocazione (Step 7 scrive rebalance_operations dopo)
@@ -373,11 +373,11 @@ class Coordinator:
         return self.agent_client.resume_agent(agent_id)
 
     def emergency_stop(self, reason: str = "Blocco di emergenza manuale dal Coordinator") -> Dict[str, Any]:
-        """Blocco di emergenza: mette in pausa tutti i 6 agenti."""
+        """Blocco di emergenza: mette in pausa tutti i 5 agenti."""
         return self.agent_client.emergency_stop_all(reason)
 
     def resume_all(self) -> Dict[str, Any]:
-        """Ripresa globale: riattiva tutti i 6 agenti."""
+        """Ripresa globale: riattiva tutti i 5 agenti."""
         return self.agent_client.resume_all()
 
 if __name__ == "__main__":
