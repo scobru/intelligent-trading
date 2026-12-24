@@ -124,7 +124,7 @@ HTML = r"""<!DOCTYPE html>
       <div class="desc" id="ai-reason">L'agente valutera' il funding al prossimo intervallo o con "Esegui ciclo ora".</div>
     </div>
     <div class="kv">
-      <div><b>Modello:</b> OpenRouter</div>
+      <div><b>Modello:</b> OpenRouter / Gemini</div>
       <div><b>Input:</b> funding SynFutures (attuale e medio) + coppie + limiti di rischio</div>
     </div>
   </section>

@@ -12,6 +12,8 @@ from typing import Any, Dict, List, Optional
 import requests
 
 import config
+import dca_agent
+from llm_providers import describe
 import sentiment
 from base_client import BaseChainError, BaseClient
 from paper import PaperBook
@@ -121,7 +123,7 @@ class DcaManager:
             "hours_since_last_rebalance": round(time_since_reb / 3600.0, 1) if eval_data.get("last_rebalance_time") else None,
             "hours_since_last_recalibrate": round(time_since_recal / 3600.0, 1) if last_recal else None,
             "last_decision": eval_data.get("last_decision"),
-            "model": "OpenRouter (google/gemini-2.5-flash)",
+            "model": describe(dca_agent.get_providers()),
         }
 
         if self.paper:
@@ -133,7 +135,6 @@ class DcaManager:
         """
         Ricalibra i pesi target del basket con l'AI o la matrice quantitativa.
         """
-        import dca_agent
         if not config.AI_TACTICAL_WEIGHTS_ENABLED and not force:
             return {"status": "disabled", "message": "AI Tactical Weights disabilitato da configurazione"}
 

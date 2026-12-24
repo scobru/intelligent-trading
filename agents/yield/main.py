@@ -8,14 +8,14 @@ rendimento passivo su Base e ci si sposta solo quando conviene davvero.
 """
 
 import json
-import os
 import sys
 
 import config
 import db_utils
 import yield_scanner
 from base_client import BaseClient
-from yield_agent import OPENROUTER_MODEL, decide_allocation
+from llm_providers import describe, get_providers
+from yield_agent import decide_allocation
 from yield_manager import YieldManager
 
 
@@ -130,7 +130,7 @@ def run_cycle():
     with open("system_prompt.txt", encoding="utf-8") as f:
         system_prompt = f.read().format(portfolio_data, context)
 
-    print(f"🤖 L'agente AI (OpenRouter {OPENROUTER_MODEL}) sta decidendo...")
+    print(f"🤖 L'agente AI {describe(get_providers())} sta decidendo...")
     decision = decide_allocation(system_prompt)
     print(f"   Decisione: {json.dumps(decision, indent=2)}")
 
@@ -170,8 +170,8 @@ if __name__ == "__main__":
 
     if not config.WALLET_ADDRESS:
         raise RuntimeError("WALLET_ADDRESS mancante nel .env")
-    if not os.getenv("OPENROUTER_API_KEY"):
-        raise RuntimeError("OPENROUTER_API_KEY mancante nel .env")
+    if not get_providers():
+        raise RuntimeError("OPENROUTER_API_KEY o GEMINI_API_KEY mancante nel .env")
 
     try:
         run_cycle()

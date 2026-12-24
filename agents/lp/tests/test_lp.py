@@ -369,7 +369,7 @@ class TestDashboardAndAgentRobustness(unittest.TestCase):
 
         agent = LpAgent(mgr_mock)
         with patch.object(agent, "_query_llm", return_value=None):
-            agent.api_key = "dummy_key"
+            agent.providers = [MagicMock()]
             res = agent.decide({})
             self.assertEqual(res["operation"], "hold")
 

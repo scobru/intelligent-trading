@@ -4,7 +4,7 @@ Un ciclo dell'agente DCA & Ribilanciatore su Base:
   2. Auto-refuel USDC se necessario
   3. Lettura saldi, prezzi e calcolo pesi vs target (drift)
   4. Analisi sentiment (Fear & Greed)
-  5. Decisione (LLM OpenRouter con fallback algoritmico)
+  5. Decisione (LLM OpenRouter / Gemini con fallback algoritmico)
   6. Esecuzione su Uniswap V3 (Paper, Dry-Run o Live)
   7. Registrazione snapshot e operazioni su SQLite
 """
@@ -24,7 +24,8 @@ import config
 import db_utils
 import sentiment
 from base_client import BaseClient
-from dca_agent import OPENROUTER_MODEL, decide_action
+from dca_agent import decide_action, get_providers
+from llm_providers import describe
 from dca_manager import DcaManager
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -164,7 +165,7 @@ def run_cycle():
         else:
             system_prompt = raw_prompt + f"\n\nPortfolio Data:\n{portfolio_data}\n\nContext:\n{context}"
 
-    print(f"🤖 Interrogazione AI ({OPENROUTER_MODEL})...")
+    print(f"🤖 Interrogazione AI: {describe(get_providers())}...")
     decision = decide_action(system_prompt, fallback_action=algo_plan)
     print(f"   Decisione finale: {decision.get('operation', 'hold').upper()} - {decision.get('reason')}")
 

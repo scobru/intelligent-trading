@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from ai_strategist import AiStrategist, parse_strategy_json
+from llm_providers import Provider
 
 GOOD = {"market_briefing": "Mercato in panico, capitale protetto.", "best_strategy": "dca",
         "worst_strategy": "perp", "reallocation_rationale": "Il DCA compra a sconto.", "suggested_actions": []}
@@ -31,11 +32,38 @@ def reply(**message):
     return MagicMock(status_code=200, json=lambda: {"choices": [{"message": message}]})
 
 
-def test_retries_once_then_gives_up_and_ignores_reasoning(monkeypatch):
+OPENROUTER = Provider("OpenRouter", "https://or", "k1", "m1", {"temperature": 0.2})
+GEMINI = Provider("Gemini", "https://gem", "k2", "m2", {"reasoning_effort": "low"})
+
+
+def strategist(monkeypatch, providers, replies):
     s = AiStrategist()
-    s.api_key = "k"
-    post = MagicMock(side_effect=[reply(content=None, reasoning=G), reply(content=G)])
+    s.providers = providers
+    post = MagicMock(side_effect=replies)
     monkeypatch.setattr("ai_strategist.requests.post", post)
-    assert s._call_openrouter("x") == GOOD
+    return s, post
+
+
+def test_retries_once_then_gives_up_and_ignores_reasoning(monkeypatch):
+    s, post = strategist(monkeypatch, [OPENROUTER], [reply(content=None, reasoning=G), reply(content=G)])
+    assert s._call_llm("x") == (GOOD, OPENROUTER)
     post.side_effect = [reply(content="boh"), reply(content="boh")]
-    assert s._call_openrouter("x") is None and post.call_count == 4
+    assert s._call_llm("x") is None and post.call_count == 4
+
+
+@pytest.mark.parametrize("first", [TimeoutError("Read timed out"), reply(content=""), reply(content="boh")])
+def test_switches_to_gemini(monkeypatch, first):
+    # Even when OpenRouter alone used up the whole retry budget
+    monkeypatch.setattr("ai_strategist.RETRY_BUDGET_SECONDS", -1)
+    s, post = strategist(monkeypatch, [OPENROUTER, GEMINI], [first, reply(content=G)])
+    assert s._call_llm("x") == (GOOD, GEMINI)
+    sent = post.call_args
+    assert sent.args[0] == "https://gem/chat/completions"
+    assert sent.kwargs["headers"]["Authorization"] == "Bearer k2"
+    assert sent.kwargs["json"]["model"] == "m2" and "temperature" not in sent.kwargs["json"]
+
+
+def test_report_names_the_provider_that_answered(monkeypatch):
+    s, _ = strategist(monkeypatch, [OPENROUTER, GEMINI], [reply(content=""), reply(content=G)])
+    result = s.analyze_and_optimize({"regime": "BALANCED"}, {})
+    assert (result["source"], result["ai_engine"]) == ("gemini_ai", "Gemini (m2)")

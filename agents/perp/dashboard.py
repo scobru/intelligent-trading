@@ -145,7 +145,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div class="desc" id="ai-reason">L'agente elaborerà i dati al prossimo intervallo o con "Esegui ciclo ora".</div>
     </div>
     <div class="kv">
-      <div><b>Modello:</b> OpenRouter</div>
+      <div><b>Modello:</b> OpenRouter / Gemini</div>
       <div><b>Input:</b> indicatori + notizie + sentiment + Prophet</div>
     </div>
   </section>

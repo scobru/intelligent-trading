@@ -87,7 +87,7 @@ def test_bots_stop_only_if_second_reading_confirms(monkeypatch, second, stopped)
         "regime": "BALANCED", "eth_price": 1500.0, "fear_and_greed": 50, "fear_and_greed_label": "Neutral"}
     c.treasury = MagicMock()
     c.treasury.get_treasury_balances.return_value = {"eth": 0, "usdc": 0, "eth_usd": 0, "total_usd": 0, "stale": False}
-    c.ai_strategist.api_key = ""
+    c.ai_strategist.providers = []
     snap = c.run_cycle()
     assert c.agent_client.emergency_stop_all.called is stopped
     assert snap["total_net_worth_usd"] == second

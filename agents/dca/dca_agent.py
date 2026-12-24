@@ -1,5 +1,5 @@
 """
-Modulo di intelligenza decisionale LLM (OpenRouter) per il bot DCA e Ribilanciatore.
+Modulo di intelligenza decisionale LLM (OpenRouter e Gemini) per il bot DCA e Ribilanciatore.
 """
 
 import json
@@ -8,13 +8,15 @@ import os
 import re
 from typing import Any, Dict
 
-from openai import OpenAI
+import llm_providers
 
 logger = logging.getLogger(__name__)
 
-OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
-OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "google/gemini-2.5-flash")
-OPENROUTER_BASE_URL = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
+DEFAULT_OPENROUTER_MODEL = "google/gemini-2.5-flash"
+
+
+def get_providers():
+    return llm_providers.get_providers(DEFAULT_OPENROUTER_MODEL)
 
 
 def _clean_json(text: str) -> str:
@@ -25,47 +27,42 @@ def _clean_json(text: str) -> str:
     return text
 
 
+def _ask_json(messages, parse):
+    """(risultato di parse, provider) dal primo provider con una risposta valida, altrimenti None."""
+    providers = get_providers()
+    if not providers:
+        logger.info("Nessuna chiave AI configurata (OPENROUTER_API_KEY, GEMINI_API_KEY)")
+    for provider in providers:
+        try:
+            response = llm_providers.chat(
+                provider, messages, has_backup=len(providers) > 1,
+                timeout=float(os.getenv("HTTP_TIMEOUT", 30)),
+                response_format={"type": "json_object"},
+            )
+            return parse(json.loads(_clean_json(response.choices[0].message.content or ""))), provider
+        except Exception as exc:
+            logger.warning("Chiamata %s non riuscita: %s", provider.name, exc)
+    return None
+
+
+def _parse_action(data: Dict[str, Any]) -> Dict[str, Any]:
+    op = str(data.get("operation", "hold")).lower()
+    data["operation"] = op if op in ("dca", "rebalance", "hold") else "hold"
+    return data
+
+
 def decide_action(system_prompt: str, fallback_action: Dict[str, Any] = None) -> Dict[str, Any]:
     """
     Invia lo stato del portafoglio e il sentiment all'LLM e riceve la decisione JSON.
-    Se OpenRouter fallisce o la chiave e' assente, usa il piano deterministico.
+    Se nessun provider risponde o mancano le chiavi, usa il piano deterministico.
     """
     fallback = fallback_action or {"operation": "hold", "reason": "Nessuna azione pianificata"}
 
-    if not OPENROUTER_API_KEY:
-        logger.info("OPENROUTER_API_KEY non configurata: uso decisione algoritmica di fallback")
-        return fallback
-
-    try:
-        client = OpenAI(
-            base_url=OPENROUTER_BASE_URL,
-            api_key=OPENROUTER_API_KEY,
-            timeout=float(os.getenv("HTTP_TIMEOUT", 30)),
-        )
-
-        response = client.chat.completions.create(
-            model=OPENROUTER_MODEL,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": "Analizza il portafoglio, il sentiment e decidi la prossima mossa in formato JSON valido."},
-            ],
-            temperature=0.2,
-            response_format={"type": "json_object"},
-        )
-
-        raw = response.choices[0].message.content or ""
-        cleaned = _clean_json(raw)
-        data = json.loads(cleaned)
-
-        op = str(data.get("operation", "hold")).lower()
-        if op not in ("dca", "rebalance", "hold"):
-            op = "hold"
-        data["operation"] = op
-        return data
-
-    except Exception as exc:
-        logger.warning("Chiamata OpenRouter fallita: %s (uso decisione di fallback)", exc)
-        return fallback
+    answer = _ask_json([
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": "Analizza il portafoglio, il sentiment e decidi la prossima mossa in formato JSON valido."},
+    ], _parse_action)
+    return answer[0] if answer else fallback
 
 
 def get_quantitative_fallback_weights(fg_value: int) -> Dict[str, Any]:
@@ -95,7 +92,7 @@ def recalibrate_weights_ai(
     current_weights: Dict[str, float]
 ) -> Dict[str, Any]:
     """
-    Ricalibra i pesi target del basket tramite AI (OpenRouter) o motore quantitativo di fallback.
+    Ricalibra i pesi target del basket tramite AI (OpenRouter e Gemini) o motore quantitativo di fallback.
     Garantisce normalizzazione a 1.0 e rispetto dei vincoli minimi/massimi per asset.
     """
     import config
@@ -103,10 +100,6 @@ def recalibrate_weights_ai(
     fg_val = int(sentiment_data.get("value", 50))
     fg_label = sentiment_data.get("classification", "Neutral")
     fallback = get_quantitative_fallback_weights(fg_val)
-
-    if not OPENROUTER_API_KEY:
-        logger.info("OPENROUTER_API_KEY non presente: uso fallback quantitativo per allocazione tattica")
-        return fallback
 
     prompt_data = {
         "fear_and_greed": f"{fg_val}/100 ({fg_label})",
@@ -141,49 +134,28 @@ def recalibrate_weights_ai(
         "}"
     )
 
-    try:
-        client = OpenAI(
-            base_url=OPENROUTER_BASE_URL,
-            api_key=OPENROUTER_API_KEY,
-            timeout=float(os.getenv("HTTP_TIMEOUT", 30)),
-        )
-
-        response = client.chat.completions.create(
-            model=OPENROUTER_MODEL,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": f"Dati attuali di mercato:\n{json.dumps(prompt_data, indent=2)}\n\nRicalibra i pesi target."},
-            ],
-            temperature=0.2,
-            response_format={"type": "json_object"},
-        )
-
-        raw = response.choices[0].message.content or ""
-        cleaned = _clean_json(raw)
-        data = json.loads(cleaned)
-
-        raw_weights = data.get("target_weights", {})
+    def parse(data: Dict[str, Any]) -> Dict[str, Any]:
+        raw_weights = data.get("target_weights")
         if not raw_weights or not isinstance(raw_weights, dict):
-            logger.warning("Risposta AI priva di target_weights validi: uso fallback")
-            return fallback
+            raise ValueError("risposta priva di target_weights validi")
 
         # Validazione e clamping
         clamped = {}
         for sym in config.KNOWN_ASSETS:
             val = float(raw_weights.get(sym, config.MIN_ASSET_WEIGHT))
-            val = max(config.MIN_ASSET_WEIGHT, min(config.MAX_ASSET_WEIGHT, val))
-            clamped[sym] = val
+            clamped[sym] = max(config.MIN_ASSET_WEIGHT, min(config.MAX_ASSET_WEIGHT, val))
 
         tot = sum(clamped.values())
-        normalized = {k: round(v / tot, 4) for k, v in clamped.items()}
-
-        rationale = str(data.get("rationale", "")).strip() or fallback["rationale"]
         return {
-            "target_weights": normalized,
-            "rationale": rationale,
-            "source": f"openrouter_ai ({OPENROUTER_MODEL})"
+            "target_weights": {k: round(v / tot, 4) for k, v in clamped.items()},
+            "rationale": str(data.get("rationale", "")).strip() or fallback["rationale"],
         }
 
-    except Exception as exc:
-        logger.warning("Errore OpenRouter nella ricalibrazione pesi: %s (uso fallback)", exc)
+    answer = _ask_json([
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": f"Dati attuali di mercato:\n{json.dumps(prompt_data, indent=2)}\n\nRicalibra i pesi target."},
+    ], parse)
+    if not answer:
         return fallback
+    result, provider = answer
+    return {**result, "source": f"{provider.name.lower()}_ai ({provider.model})"}

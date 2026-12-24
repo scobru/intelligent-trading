@@ -4,7 +4,7 @@ Analizza in tempo reale le performance dei 6 bot subordinati, il regime macroeco
 e le riserve di cassa per determinare dinamicamente:
 1. Quali strategie stanno performando meglio e quali peggio;
 2. Lo spostamento di capitale consigliato dalle strategie deboli a quelle vincenti;
-3. Un executive briefing in italiano (via OpenRouter o fallback quantitativo);
+3. Un executive briefing in italiano (via OpenRouter o Gemini, o fallback quantitativo);
 4. Direttive di protezione del capitale (profit sweep / safe-haven parking).
 """
 
@@ -12,16 +12,17 @@ import json
 import logging
 import re
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 import requests
 
 import config
 import db_utils
+from llm_providers import Provider
 
 logger = logging.getLogger(__name__)
 
 TIMEOUT_SECONDS = 12.0
-MAX_ATTEMPTS = 2
+MAX_ATTEMPTS = 2  # per provider
 RETRY_BUDGET_SECONDS = 60.0  # il timeout vale per singola lettura: una risposta lenta puo' durare minuti
 
 
@@ -64,8 +65,7 @@ class AiStrategist:
     _MIN_CAP_ORDER = ["neutral", "lp", "perp", "dca", "degen", "yield"]
 
     def __init__(self):
-        self.api_key = config.OPENROUTER_API_KEY
-        self.model = config.OPENROUTER_MODEL or "deepseek/deepseek-chat"
+        self.providers = config.LLM_PROVIDERS
         self.dynamic_rebalance_enabled = getattr(config, "DYNAMIC_PERFORMANCE_REBALANCE", True)
         self.max_shift = getattr(config, "MAX_PERFORMANCE_WEIGHT_SHIFT", 0.10)
         self.last_analysis: Dict[str, Any] = {}
@@ -182,13 +182,12 @@ class AiStrategist:
             "scores_dict": scores
         }
 
-    def _call_openrouter(self, prompt: str) -> Optional[Dict[str, Any]]:
-        """Interroga l'API di OpenRouter per ottenere una valutazione strategica."""
-        if not self.api_key:
+    def _call_llm(self, prompt: str) -> Optional[Tuple[Dict[str, Any], Provider]]:
+        """Valutazione strategica e provider che l'ha data; alterna i provider se uno fallisce."""
+        if not self.providers:
             return None
 
         headers = {
-            "Authorization": f"Bearer {self.api_key}",
             "HTTP-Referer": "https://intelligent-trading-agent-coordinator.scobrudot.dev",
             "X-Title": "Intelligent Trading Agent Coordinator",
             "Content-Type": "application/json"
@@ -197,7 +196,6 @@ class AiStrategist:
         min_viable_line = self._format_min_viable_thresholds()
 
         payload = {
-            "model": self.model,
             "messages": [
                 {
                     "role": "system",
@@ -221,17 +219,23 @@ class AiStrategist:
                 },
                 {"role": "user", "content": prompt}
             ],
-            "temperature": 0.2,
             "response_format": {"type": "json_object"},
             "max_tokens": 4000  # 1000 truncated the JSON with reasoning models
         }
 
         started = time.monotonic()
-        for attempt in range(1, MAX_ATTEMPTS + 1):
+        attempts = MAX_ATTEMPTS * len(self.providers)
+        for attempt in range(1, attempts + 1):
+            provider = self.providers[(attempt - 1) % len(self.providers)]
             try:
-                resp = requests.post("https://openrouter.ai/api/v1/chat/completions", headers=headers, json=payload, timeout=TIMEOUT_SECONDS)
+                resp = requests.post(
+                    f"{provider.base_url}/chat/completions",
+                    headers={**headers, "Authorization": f"Bearer {provider.api_key}"},
+                    json={**payload, "model": provider.model, **provider.params},
+                    timeout=TIMEOUT_SECONDS,
+                )
                 if resp.status_code != 200:
-                    raise ValueError(f"OpenRouter API error (status {resp.status_code}): {resp.text[:200]}")
+                    raise ValueError(f"{provider.name} API error (status {resp.status_code}): {resp.text[:200]}")
                 data = resp.json()
                 choices = data.get("choices") or []
                 if not choices:
@@ -240,12 +244,13 @@ class AiStrategist:
                 content = (choices[0].get("message") or {}).get("content")
                 if not content:
                     raise ValueError(f"risposta vuota (finish_reason={choices[0].get('finish_reason')})")
-                return parse_strategy_json(re.sub(r"<think>.*?</think>", "", str(content), flags=re.DOTALL))
+                return parse_strategy_json(re.sub(r"<think>.*?</think>", "", str(content), flags=re.DOTALL)), provider
             except Exception as exc:
-                logger.warning("Chiamata OpenRouter non riuscita (tentativo %d/%d): %s", attempt, MAX_ATTEMPTS, exc)
-            if time.monotonic() - started > RETRY_BUDGET_SECONDS:
+                logger.warning("Chiamata %s non riuscita (tentativo %d/%d): %s", provider.name, attempt, attempts, exc)
+            # ogni provider ha comunque diritto al suo primo tentativo
+            if attempt >= len(self.providers) and time.monotonic() - started > RETRY_BUDGET_SECONDS:
                 break
-        logger.warning("OpenRouter senza risposta utilizzabile: uso fallback quantitativo.")
+        logger.warning("Nessuna risposta AI utilizzabile: uso fallback quantitativo.")
         return None
 
     def analyze_and_optimize(
@@ -271,7 +276,7 @@ class AiStrategist:
         worst_strat = q_eval["worst_strategy"]
         rankings = q_eval["rankings"]
 
-        # 2. Prepara prompt per OpenRouter (se disponibile)
+        # 2. Prepara prompt per l'LLM (se disponibile)
         prompt_data = {
             "macro_regime": regime,
             "fear_and_greed": f"{fg_val} ({fg_label})",
@@ -297,12 +302,11 @@ class AiStrategist:
             ]
         }
 
-        ai_response = None
-        if self.api_key:
-            ai_response = self._call_openrouter(json.dumps(prompt_data, indent=2))
+        answer = self._call_llm(json.dumps(prompt_data, indent=2))
 
         # 3. Composizione del report finale
-        if ai_response and isinstance(ai_response, dict):
+        if answer:
+            ai_response, provider = answer
             briefing = ai_response.get("market_briefing", "")
             if ai_response.get("best_strategy") in config.AGENTS:
                 best_strat = ai_response["best_strategy"]
@@ -310,7 +314,7 @@ class AiStrategist:
                 worst_strat = ai_response["worst_strategy"]
             rationale = ai_response.get("reallocation_rationale", "")
             actions = ai_response.get("suggested_actions", [])
-            ai_engine = f"OpenRouter ({self.model})"
+            ai_engine = f"{provider.name} ({provider.model})"
         else:
             # Fallback deterministico / quantitativo
             best_info = q_eval["scores_dict"].get(best_strat, {})
@@ -345,7 +349,7 @@ class AiStrategist:
 
         result = {
             "timestamp": time.time(),
-            "source": "openrouter_ai" if "OpenRouter" in ai_engine else "deterministic",
+            "source": f"{provider.name.lower()}_ai" if answer else "deterministic",
             "ai_engine": ai_engine,
             "market_briefing": briefing,
             "reasoning": f"{briefing} {rationale}".strip(),

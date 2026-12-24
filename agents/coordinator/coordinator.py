@@ -228,7 +228,7 @@ class Coordinator:
             )
 
         # 6. Analisi AI Strategist & Performance Ranking
-        logger.info("6/8 Analisi AI Strategist (OpenRouter / Fallback Deterministico)...")
+        logger.info("6/8 Analisi AI Strategist (OpenRouter / Gemini / Fallback Deterministico)...")
         ai_report = self.ai_strategist.analyze_and_optimize(
             regime_data=regime_data,
             agents_status=agents_status,

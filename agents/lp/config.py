@@ -11,6 +11,8 @@ import time
 from typing import Any, Dict, Optional
 from dotenv import load_dotenv
 
+import llm_providers
+
 load_dotenv()
 
 
@@ -144,9 +146,8 @@ ETH_GAS_RESERVE = _f("ETH_GAS_RESERVE", 0.003)
 MIN_ETH_SWAP_AMOUNT = _f("MIN_ETH_SWAP_AMOUNT", 0.002)
 USDC_AUTO_SWAP_THRESHOLD = _f("USDC_AUTO_SWAP_THRESHOLD", 5.0)
 
-# ---------------------------------------------------------------- AI Reasoning (OpenRouter)
-OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
-OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "meta-llama/llama-3.3-70b-instruct:free")
+# ---------------------------------------------------------------- AI Reasoning (OpenRouter + Gemini)
+LLM_PROVIDERS = llm_providers.get_providers("meta-llama/llama-3.3-70b-instruct:free")
 LLM_FALLBACK_RULES = _b("LLM_FALLBACK_RULES", True)
 
 # ---------------------------------------------------------------- Telegram

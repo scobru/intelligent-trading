@@ -58,6 +58,7 @@ def test_missing_settings():
     assert run.missing_settings("coordinator", {}) == []
     assert len(run.missing_settings("yield", {})) == 2
     assert run.missing_settings("dca", {"WALLET_ADDRESS": "0x1", "OPENROUTER_API_KEY": "k"}) == []
+    assert run.missing_settings("dca", {"WALLET_ADDRESS": "0x1", "GEMINI_API_KEY": "k"}) == []
 
 
 def test_coordinator_wallet_becomes_agent_wallet_address():

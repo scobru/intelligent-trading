@@ -421,7 +421,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       const ai = s.ai_strategist || {};
       const aiBadge = document.getElementById('ai-source-badge');
       if (aiBadge) {
-        aiBadge.textContent = ai.source === 'openrouter_ai' ? 'OpenRouter LLM (Deep Reasoning)' : 'Algoritmo Quantitativo';
+        aiBadge.textContent = ai.source && ai.source !== 'deterministic' ? (ai.ai_engine || 'LLM') : 'Algoritmo Quantitativo';
       }
       const bestEl = document.getElementById('ai-best-badge');
       if (bestEl) {

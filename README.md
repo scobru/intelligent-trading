@@ -120,7 +120,11 @@ docker compose up -d --build
   ports (docker-compose `ports`, or CapRover App Configs → Port Mapping, e.g.
   3001→3001 … 3006→3006). Set `AGENT_<ID>_PUBLIC_URL` to use another address.
 - At startup `run.py` warns, once per strategy, about a missing wallet or
-  `OPENROUTER_API_KEY`.
+  AI key (`OPENROUTER_API_KEY` or `GEMINI_API_KEY`).
+- AI providers: set `OPENROUTER_API_KEY`, `GEMINI_API_KEY` or both. With both, every
+  strategy asks OpenRouter first and switches to Gemini when it does not answer or
+  the answer is unusable. Models: `OPENROUTER_MODEL`, `GEMINI_MODEL` (default
+  `gemini-3.8-flash`).
 - The coordinator dashboard starts at once; its first cycle waits
   `COORDINATOR_START_DELAY` seconds (default 180) for the strategies. It also
   skips auto-rebalancing while any strategy is offline: an agent that has not
