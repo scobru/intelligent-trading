@@ -2,13 +2,10 @@
 Esecutore delta-neutral: legge lo stato delle coppie, applica le uscite di
 rischio e i limiti, poi apre o chiude le due gambe.
 
-Aprire una coppia (capitale C, leva dello short L):
-  1. USDC -> spot su Uniswap V3 per il nozionale N = C * L / (L + 1)
-  2. deposito del margine M = C - N sul Gate di SynFutures
-  3. short della stessa quantita' comprata, al massimo con leva N / M
-Chiuderla fa il percorso inverso: chiude lo short, ritira dal Gate, vende
-lo spot. Se il passo 3 fallisce lo spot comprato viene rivenduto: una
-gamba sola e' esattamente il rischio che questa strategia vuole evitare.
+Non c'e' una piattaforma per gli short (SynFutures e' stato tolto dopo
+l'exploit del 21/12/2026): senza mercati non si apre nulla, e dal vivo
+l'apertura e' rifiutata comunque. Restano saldi, limiti, paper e svincolo
+dei fondi.
 
 Il modello sceglie cosa fare; qui si decide se si puo' fare. Tutte le
 soglie (APR minimo, storico sufficiente, rientro dei costi, esposizione
@@ -20,22 +17,15 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 import config
-import db_utils
 import funding
 from paper import PaperBook
 from positions import PositionStore
 
 logger = logging.getLogger(__name__)
 
-# Quota del margine depositato usata dall'ordine: il microservizio non
-# accetta piu' del 90% del saldo Gate, il resto fa da cuscinetto
-GATE_MARGIN_USE = 0.9
-
-
 class NeutralManager:
-    def __init__(self, client=None, synfutures=None):
+    def __init__(self, client=None):
         self.client = client
-        self.sf = synfutures
         self.paper = PaperBook() if config.PAPER_TRADING else None
         self.store = PositionStore()
         self._uniswap = None
@@ -63,38 +53,21 @@ class NeutralManager:
 
     # ------------------------------------------------------------ mercati
     def load_markets(self) -> Dict[str, Dict[str, Any]]:
-        if not self.sf:
-            try:
-                from synfutures_client import SynFuturesClient
-                self.sf = SynFuturesClient()
-            except Exception as exc:
-                logger.warning("Impossibile istanziare SynFuturesClient: %s", exc)
-                return {}
-        try:
-            markets = funding.parse_markets(self.sf.funding_raw())
-            history = db_utils.funding_history(config.FUNDING_LOOKBACK_HOURS)
-            return funding.attach_history(markets, history)
-        except Exception as exc:
-            logger.warning("Impossibile recuperare mercati SynFutures: %s", exc)
-            return {}
+        """Funding per asset. Vuoto finche' non si collega una piattaforma per gli short."""
+        return {}
 
     # ------------------------------------------------------------ stato
     def _row(self, asset: str, pos: Dict[str, Any], market: Optional[Dict[str, Any]],
-             perp: Optional[Dict[str, Any]] = None, spot_qty: float = None) -> Dict[str, Any]:
+             spot_qty: float = None) -> Dict[str, Any]:
         market = market or {}
         spot = market.get("spot_price") or float(pos["spot_entry"])
         mark = market.get("mark_price") or float(pos["perp_entry"])
         spot_qty = float(pos["spot_qty"]) if spot_qty is None else spot_qty
-        if perp is not None:
-            # solo uno short conta come copertura; niente short = niente margine
-            perp_size = abs(float(perp["size"])) if float(perp.get("size") or 0) < 0 else 0.0
-            perp_entry = float(perp.get("entry_price") or pos["perp_entry"])
-            margin = float(perp.get("margin") or pos["margin_usd"]) if perp_size > 0 else 0.0
-        elif self.paper:
+        if self.paper:
             perp_size = float(pos["perp_size"])
             perp_entry = float(pos["perp_entry"])
             margin = float(pos["margin_usd"])
-        else:
+        else:  # nessuna piattaforma: lo short non c'e'
             perp_size, perp_entry, margin = 0.0, float(pos["perp_entry"]), 0.0
         perp_pnl = (perp_entry - mark) * perp_size
         perp_equity = margin + perp_pnl
@@ -130,7 +103,7 @@ class NeutralManager:
     def get_account_status(self, markets: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
         rows: List[Dict[str, Any]] = []
         wallet = self.client.address if self.client else None
-        eth = usdc = gate = None
+        eth = usdc = None
 
         if self.paper:
             self.paper.accrue(markets)
@@ -141,16 +114,14 @@ class NeutralManager:
         elif self.client:
             eth = self.client.eth_balance()
             usdc = self.client.balance_of_float(config.USDC)
-            gate = self.sf.gate_usdc(wallet) if self.sf else 0.0
-            perps = self.sf.positions(wallet) if self.sf else {}
             for asset, pos in self.store.positions.items():
                 token = config.MARKETS[asset]["spot"]
                 held = self.client.balance_of_float(token)
-                rows.append(self._row(asset, pos, markets.get(asset), perps.get(asset, {"size": 0.0}),
+                rows.append(self._row(asset, pos, markets.get(asset),
                                       spot_qty=min(float(pos["spot_qty"]), held)))
-            idle = (usdc or 0.0) + (gate or 0.0)
+            idle = usdc or 0.0
         else:
-            eth = usdc = gate = idle = 0.0
+            eth = usdc = idle = 0.0
 
         invested = sum(r["value_usd"] for r in rows)
         total = idle + invested
@@ -162,7 +133,6 @@ class NeutralManager:
             "wallet": wallet,
             "eth_balance": eth,
             "usdc_balance": usdc,
-            "gate_usdc": gate,
             "idle_usd": idle,
             "invested_usd": invested,
             "total_value_usd": total,
@@ -201,8 +171,8 @@ class NeutralManager:
     def check_open(self, decision: Dict[str, Any], status: Dict[str, Any],
                    markets: Dict[str, Dict[str, Any]]) -> Tuple[Optional[str], Dict[str, Any]]:
         """Restituisce (motivo del rifiuto, piano). Motivo None = si puo' aprire."""
-        if not self.paper and not config.SYNFUTURES_ENABLED:
-            return config.SYNFUTURES_DISABLED_MSG, {}
+        if not self.paper:
+            return config.NO_VENUE_MSG, {}
         asset = decision.get("asset")
         if asset not in config.NEUTRAL_ASSETS:
             return f"asset {asset!r} non gestito (ammessi: {', '.join(config.NEUTRAL_ASSETS)})", {}
@@ -224,7 +194,7 @@ class NeutralManager:
         lev = config.PERP_LEVERAGE
         notional = capital * lev / (lev + 1)
         if notional < config.MIN_NOTIONAL_USD:
-            return f"nozionale ${notional:.2f} sotto il minimo SynFutures di ${config.MIN_NOTIONAL_USD:.0f}", {}
+            return f"nozionale ${notional:.2f} sotto il minimo di ${config.MIN_NOTIONAL_USD:.0f}", {}
 
         apr = funding.entry_apr(m, notional)
         if apr < config.MIN_ENTRY_APR:
@@ -238,23 +208,6 @@ class NeutralManager:
                     f"{'mai' if be is None else f'{be:.1f} giorni'}, oltre {config.MAX_BREAKEVEN_DAYS:.0f}"), {}
 
         margin_usd = capital - notional
-        if not self.paper:
-            if status["eth_balance"] is not None and status["eth_balance"] < config.MIN_ETH_RESERVE:
-                return f"ETH per il gas {status['eth_balance']:.5f} sotto la riserva di {config.MIN_ETH_RESERVE}", {}
-
-            gate_usdc = float(status.get("gate_usdc") or 0.0)
-            wallet_usdc = float(status.get("usdc_balance") or 0.0)
-            gate_shortfall = max(0.0, margin_usd - gate_usdc)
-            wallet_needed = notional + gate_shortfall
-
-            if wallet_usdc < wallet_needed:
-                shortfall_msg = (
-                    f" e ${gate_shortfall:.2f} da depositare sul Gate (Gate ha gia' ${gate_usdc:.2f})"
-                    if gate_shortfall > 0 else f" (margine Gate ${gate_usdc:.2f} gia' presente)"
-                )
-                return (f"USDC nel wallet ${wallet_usdc:.2f} insufficienti: servono ${wallet_needed:.2f} "
-                        f"(${notional:.2f} per spot Uniswap{shortfall_msg})"), {}
-
         return None, {"asset": asset, "market": m, "capital_usd": capital, "notional_usd": notional,
                       "margin_usd": margin_usd, "entry_apr": apr, "breakeven_days": be}
 
@@ -284,74 +237,8 @@ class NeutralManager:
                 "amount_usd": plan["capital_usd"], "notional_usd": plan["notional_usd"],
                 "apr": plan["entry_apr"], "breakeven_days": plan["breakeven_days"]}
 
-        if self.paper:
-            res = self.paper.open(asset, m, plan["capital_usd"], config.PERP_LEVERAGE, plan["entry_apr"])
-            return dict(base, status="paper", **res)
-
-        spot = config.MARKETS[asset]["spot"]
-        usdc_raw = int(plan["notional_usd"] * 1e6)
-        route = self.uniswap.best_route(config.USDC, spot, usdc_raw)
-        if not route:
-            return dict(base, status="rejected", reason=f"nessuna rotta Uniswap USDC -> {asset}")
-        expected_qty = route.amount_out / 10 ** config.MARKETS[asset]["decimals"]
-        margin = plan["margin_usd"]
-        leverage = expected_qty * m["mark_price"] / (margin * GATE_MARGIN_USE)
-
-        gate_usdc = 0.0
-        try:
-            gate_usdc = self.sf.gate_usdc(self.client.address)
-        except Exception as gerr:
-            logger.warning("Impossibile leggere saldo Gate prima dell'apertura: %s", gerr)
-
-        to_deposit = max(0.0, margin - gate_usdc)
-
-        if config.DRY_RUN:
-            plan_steps = [
-                f"swap ${plan['notional_usd']:.2f} USDC -> ~{expected_qty:.6f} {asset} ({route.describe(self.client)})",
-            ]
-            if to_deposit > 0.01:
-                plan_steps.append(
-                    f"deposito ${to_deposit:.2f} USDC sul Gate SynFutures (saldo attuale ${gate_usdc:.2f}, necessario ${margin:.2f})"
-                )
-            else:
-                plan_steps.append(
-                    f"margine ${margin:.2f} USDC gia' presente sul Gate SynFutures (${gate_usdc:.2f} disponibili)"
-                )
-            plan_steps.append(
-                f"short {m['symbol']} ~{expected_qty:.6f} con margine ${margin * GATE_MARGIN_USE:.2f} (leva {leverage:.2f}x)"
-            )
-            return dict(base, status="dry_run", plan=plan_steps)
-
-        txs: List[Dict[str, Any]] = []
-        before = self.client.balance_of(spot)
-        txs.append(self.uniswap.swap(route, config.DEFAULT_SLIPPAGE_BPS))
-        qty = (self.client.balance_of(spot) - before) / 10 ** config.MARKETS[asset]["decimals"]
-        try:
-            if to_deposit > 0.01:
-                logger.info("Deposito di $%.2f USDC sul Gate SynFutures...", to_deposit)
-                dep_res = self.sf.deposit_usdc(to_deposit)
-                txs.append(dict(dep_res, description=f"deposito Gate (${to_deposit:.2f} USDC)"))
-                time.sleep(2)
-            leverage = qty * m["mark_price"] / (margin * GATE_MARGIN_USE)
-            txs.append(dict(self.sf.open_short(m["symbol"], margin * GATE_MARGIN_USE, leverage),
-                            description=f"short {m['symbol']}"))
-        except Exception as exc:
-            # una gamba sola e' esposizione pura: si torna indietro
-            logger.error("Short fallito, rivendo lo spot: %s", exc)
-            rollback = self._unwind_spot(asset, qty)
-            try:
-                gate = self.sf.gate_usdc(self.client.address)
-                if gate > 0.01:
-                    self.sf.withdraw_usdc(gate)
-            except Exception as wexc:
-                logger.error("Ritiro dal Gate dopo il rollback fallito: %s", wexc)
-            return dict(base, status="error", transactions=txs + ([rollback] if rollback else []),
-                        reason=f"short non aperto ({exc}): spot rivenduto")
-
-        self.store.record_open(asset, m, plan["capital_usd"], qty, m["spot_price"], qty,
-                               m["fair_price"] or m["mark_price"], margin * GATE_MARGIN_USE,
-                               plan["entry_apr"])
-        return dict(base, status="success", spot_qty=qty, transactions=txs)
+        res = self.paper.open(asset, m, plan["capital_usd"], config.PERP_LEVERAGE, plan["entry_apr"])
+        return dict(base, status="paper", **res)
 
     def _unwind_spot(self, asset: str, qty: float) -> Optional[Dict[str, Any]]:
         spot = config.MARKETS[asset]["spot"]
@@ -377,23 +264,11 @@ class NeutralManager:
             return dict(base, status="rejected", reason=f"{asset} non e' nel registro delle coppie")
         if config.DRY_RUN:
             return dict(base, status="dry_run", plan=[
-                f"chiusura short {pos['symbol']}",
-                "ritiro di tutto il saldo USDC dal Gate",
                 f"vendita di {pos['spot_qty']:.6f} {asset} -> USDC",
             ])
 
         txs: List[Dict[str, Any]] = []
         errors: List[str] = []
-        try:
-            txs.append(dict(self.sf.close_position(pos["symbol"]), description=f"chiusura {pos['symbol']}"))
-        except Exception as exc:
-            errors.append(f"chiusura short: {exc}")
-        try:
-            gate = self.sf.gate_usdc(self.client.address)
-            if gate > 0.01:
-                txs.append(dict(self.sf.withdraw_usdc(gate), description="ritiro dal Gate"))
-        except Exception as exc:
-            errors.append(f"ritiro dal Gate: {exc}")
         try:
             swap = self._unwind_spot(asset, float(pos["spot_qty"]))
             if swap:
@@ -409,7 +284,7 @@ class NeutralManager:
 
     def release_funds(self, target_usdc: float = 0.0) -> Dict[str, Any]:
         """
-        Chiude le posizioni delta neutral (chiude short, ritira da Gate, vende spot -> USDC)
+        Chiude le posizioni delta neutral (vende lo spot -> USDC)
         per liberare liquidita' USDC per il ribilanciamento.
         """
         markets = {}
@@ -430,16 +305,6 @@ class NeutralManager:
                 closed.append({"asset": asset, "result": res})
             except Exception as exc:
                 logger.error("Errore chiusura coppia %s: %s", asset, exc)
-
-        # Se non ci sono posizioni ma c'è saldo sul Gate, ritiralo
-        if not self.paper and self.sf and self.client:
-            try:
-                gate = self.sf.gate_usdc(self.client.address)
-                if gate > 0.01:
-                    logger.info("Ritiro di $%.2f USDC residui dal Gate...", gate)
-                    self.sf.withdraw_usdc(gate)
-            except Exception as exc:
-                logger.warning("Errore ritiro residuo dal Gate: %s", exc)
 
         # Saldo finale wallet
         wallet_usdc = 0.0

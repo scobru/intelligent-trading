@@ -18,7 +18,6 @@ import db_utils
 
 logger = logging.getLogger(__name__)
 
-GATE_AGENTS = ("neutral",)
 
 # ABI minimale ERC-20
 ERC20_ABI = [
@@ -409,7 +408,7 @@ class Treasury:
             min_reb = min(config.MIN_REBALANCE_USD, getattr(config, "MIN_SWEEP_IDLE_USD", 1.0)) if is_sweep else min(config.MIN_REBALANCE_USD, 5.0)
 
             # Se il mittente è un sub-agent e non ha abbastanza USDC liquidi nel wallet:
-            # tenta di liberare fondi vendendo token (es. Degen) o chiudendo/ritirando da Gate (es. Perp)
+            # tenta di liberare fondi vendendo token (es. Degen) o chiudendo posizioni (es. Perp)
             if from_id != "master_treasury" and avail_usdc < amount:
                 client = agent_client or getattr(self, "agent_client", None)
                 if client:
@@ -454,12 +453,6 @@ class Treasury:
                 )
                 return False
             tx_h = self.transfer_usdc(to_wallet, actual_amount, sender_private_key=sender_pk)
-            # Neutral opera col margine sul Gate SynFutures: gli USDC nel wallet non bastano
-            if tx_h and to_id in GATE_AGENTS:
-                client = agent_client or getattr(self, "agent_client", None)
-                if client:
-                    dep = client.deposit_agent_gate(to_id, actual_amount)
-                    logger.info("   -> Deposito Gate %s: %s", to_id, dep.get("status"))
             db_utils.log_operation(
                 op_type=action.get("action", "TRANSFER_USDC"),
                 amount=actual_amount,

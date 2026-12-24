@@ -539,7 +539,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
             <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px; gap: 6px;">
               ${(a.url || a.port) ? `<a href="${a.url || `http://${window.publicHost || location.hostname}:${a.port}`}" target="_blank" rel="noopener" style="border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 3px 8px; font-size: 11px; text-decoration: none;">Apri Dashboard ↗</a>` : '<span></span>'}
               <div style="display: flex; gap: 6px;">
-                <button onclick="releaseAgentFunds('${aid}')" title="Svincola liquidità USDC (vende token o ritira da Gate)" style="background: rgba(14, 165, 233, 0.15); border: 1px solid rgba(14, 165, 233, 0.4); border-radius: 6px; color: var(--primary); padding: 3px 8px; font-size: 11px; cursor: pointer; font-weight: 500;">💸 Libera USDC</button>
+                <button onclick="releaseAgentFunds('${aid}')" title="Svincola liquidità USDC (vende token o chiude posizioni)" style="background: rgba(14, 165, 233, 0.15); border: 1px solid rgba(14, 165, 233, 0.4); border-radius: 6px; color: var(--primary); padding: 3px 8px; font-size: 11px; cursor: pointer; font-weight: 500;">💸 Libera USDC</button>
                 ${pauseBtn}
                 <button onclick="triggerAgentRun('${aid}')" ${a.is_paused ? 'disabled style="opacity: 0.5; cursor: not-allowed; padding: 3px 8px; font-size: 11px; border-radius: 6px;" title="Bot in pausa"' : 'style="background: none; border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 3px 8px; font-size: 11px; cursor: pointer;"'}>Avvia Ciclo</button>
               </div>
@@ -785,7 +785,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     }
 
     async function releaseAgentFunds(aid) {
-      if (!confirm(`Vuoi richiedere a ${aid.toUpperCase()} di svincolare capitale (vendere token o ritirare da Gate) per liberare USDC?`)) return;
+      if (!confirm(`Vuoi richiedere a ${aid.toUpperCase()} di svincolare capitale (vendere token o chiudere posizioni) per liberare USDC?`)) return;
       try {
         const res = await (await postCmd('/api/agent_release_funds/' + aid, { amount_usd: 0 })).json();
         if (res.status === 'success') {

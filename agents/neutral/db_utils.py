@@ -190,7 +190,10 @@ def fetch_dashboard_data(path: str = None, limit: int = 50) -> Dict[str, Any]:
         ).fetchall()
         funding_latest = conn.execute(
             """SELECT * FROM funding_observations WHERE id IN
-               (SELECT MAX(id) FROM funding_observations GROUP BY asset) ORDER BY asset"""
+               (SELECT MAX(id) FROM funding_observations GROUP BY asset)
+               AND created_at >= ? ORDER BY asset""",
+            ((datetime.now(timezone.utc) - timedelta(hours=config.FUNDING_LOOKBACK_HOURS))
+             .isoformat(timespec="seconds"),),
         ).fetchall()
         ops = conn.execute("SELECT * FROM operations ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         errors = conn.execute("SELECT id, created_at, source, error_type, message FROM errors "

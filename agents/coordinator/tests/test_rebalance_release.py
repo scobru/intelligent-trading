@@ -92,24 +92,3 @@ def test_treasury_derives_master_address_from_private_key(monkeypatch):
 
     t = Treasury()
     assert t.master_address.lower() == acct.address.lower()
-
-
-@pytest.mark.parametrize("agent,deposits", [("neutral", 1), ("perp", 0)])
-def test_treasury_deposits_to_gate_only_for_neutral(agent, deposits):
-    treasury = Treasury()
-    client = MagicMock()
-    with patch.object(config, "PAPER_TRADING", False), \
-         patch.object(config, "DRY_RUN", False), \
-         patch.object(treasury, "transfer_usdc", return_value="0x_tx_hash"), \
-         patch.object(treasury, "fee_too_high", return_value=False):
-        treasury.private_key = "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-        treasury.w3 = MagicMock()
-        treasury.w3.eth.get_balance.return_value = 10**16
-        treasury.usdc_contract = MagicMock()
-        treasury.usdc_contract.functions.balanceOf.return_value.call.return_value = 23_640_000
-
-        action = {"action": "REBALANCE_FUND", "from_agent": "master_treasury", "to_agent": agent,
-                  "amount_usd": 23.64, "reason": "Test"}
-        ok = treasury.execute_rebalance_action(action, {agent: {"wallet": "0xAgent"}}, agent_client=client)
-        assert ok is True
-        assert client.deposit_agent_gate.call_count == deposits

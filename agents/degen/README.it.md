@@ -15,7 +15,7 @@ anti-scam davanti a ogni acquisto.
 
 È la variante spot di
 [intelligent-trading-agent](https://github.com/scobru/intelligent-trading-agent),
-che invece opera sui perpetual di SynFutures V3. Struttura, dashboard,
+che invece opera long/short con leva su Aave V3. Struttura, dashboard,
 notifiche Telegram e ciclo decisionale sono gli stessi: cambia il layer di
 esecuzione e si aggiunge la selezione dei token.
 

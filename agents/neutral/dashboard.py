@@ -1,6 +1,6 @@
 """
-Dashboard web: valore del portafoglio, coppie spot + short aperte, funding
-di SynFutures (attuale e storico), storico delle operazioni ed errori.
+Dashboard web: valore del portafoglio, coppie spot + short aperte, funding (attuale
+e storico), storico delle operazioni ed errori.
 
 Solo libreria standard, come nei bot fratelli; stile e helper arrivano
 da static/dashboard.css e static/dashboard.js, identici nei quattro
@@ -70,12 +70,11 @@ HTML = r"""<!DOCTYPE html>
     <img src="/static/icon.svg" alt="">
     <div>
       <h1>Neutral Agent <span class="badge b-no" id="mode">…</span></h1>
-      <p class="tagline">Delta-neutral su Base • spot Uniswap V3 + short SynFutures V3 • OpenRouter • SQLite</p>
+      <p class="tagline">Delta-neutral su Base • spot Uniswap V3 + short perp • OpenRouter • SQLite</p>
     </div>
   </div>
   <div class="header-actions">
     <span class="updated" id="updated"></span>
-    <button class="btn" id="deposit-btn" onclick="depositGate()" style="background: rgba(34, 197, 94, 0.15); border: 1px solid rgba(34, 197, 94, 0.4); color: #22c55e;">📥 Deposita su Gate</button>
     <button class="btn" id="reset-stats" style="background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.4); color: var(--warn);">🗑️ Reset Statistiche</button>
     <button class="btn" id="run">⚡ Esegui ciclo ora</button>
   </div>
@@ -125,18 +124,18 @@ HTML = r"""<!DOCTYPE html>
     </div>
     <div class="kv">
       <div><b>Modello:</b> OpenRouter / Gemini</div>
-      <div><b>Input:</b> funding SynFutures (attuale e medio) + coppie + limiti di rischio</div>
+      <div><b>Input:</b> funding (attuale e medio) + coppie + limiti di rischio</div>
     </div>
   </section>
 </div>
 
-<h2 class="section-title">📡 Funding su SynFutures <small>quanto incassa uno short, per asset</small></h2>
+<h2 class="section-title">📡 Funding <small>quanto incassa uno short, per asset</small></h2>
 <section class="card section">
   <div class="table-wrap"><table>
     <thead><tr><th>Asset</th><th>Strumento</th><th>Spot</th><th>Mark</th><th>Fair</th><th>Premio</th><th>OI long / short</th><th>APR short ora</th><th>Aggiornato</th></tr></thead>
     <tbody id="funding"></tbody>
   </table></div>
-  <p class="note">Il funding di SynFutures V3 e' continuo: quando il prezzo fair dell'AMM supera il mark, i long pagano gli short e il totale si divide fra gli short. L'agente entra solo su una media stabile, non su una singola lettura.</p>
+  <p class="note">SynFutures e' stato tolto dopo l'exploit del 21/12/2026: finche' non si collega un'altra piattaforma per gli short l'agente resta fermo e non legge funding.</p>
 </section>
 
 <section class="card section">
@@ -155,7 +154,7 @@ HTML = r"""<!DOCTYPE html>
   </table></div>
 </section>
 
-<footer class="footer">Neutral Agent • delta-neutral su Base (Uniswap V3 + SynFutures V3) &amp; OpenRouter • CapRover &amp; Docker</footer>
+<footer class="footer">Neutral Agent • delta-neutral su Base (Uniswap V3) &amp; OpenRouter • CapRover &amp; Docker</footer>
 
 <script>
 const { $, esc, usd, signedUsd, pct, signedPct, price, cls, time, empty, sideBadge, statusBadge } = ITA;
@@ -167,13 +166,13 @@ function renderStatus(s) {
   const pnl = s.pnl_since_start_usd;
   $('total-sub').innerHTML = s.mode === 'paper' && pnl != null
     ? `<span class="${cls(pnl)}">${signedUsd(pnl)}</span> dall'inizio (paper)`
-    : `inattivo ${usd(s.idle_usd)}${s.gate_usdc != null ? ' • sul Gate ' + usd(s.gate_usdc) : ''}`;
+    : `inattivo ${usd(s.idle_usd)}`;
   const pos = s.positions || [];
   $('hedged').textContent = usd(s.hedged_notional_usd);
   $('hedged-sub').textContent = pos.length + (pos.length === 1 ? ' coppia aperta' : ' coppie aperte');
   $('apr').innerHTML = `<span class="${cls(s.weighted_apr)}">${signedPct(s.weighted_apr)}</span>`;
   $('daily').textContent = '~' + usd(s.est_daily_funding_usd) + ' / giorno al tasso attuale';
-  $('pos-note').textContent = s.mode === 'paper' ? 'portafoglio virtuale' : 'spot Uniswap + short SynFutures';
+  $('pos-note').textContent = s.mode === 'paper' ? 'portafoglio virtuale' : 'spot Uniswap + short perp';
   $('positions').innerHTML = pos.map(p => {
     const lev = Number(p.effective_leverage);
     const levCls = lev > 4 ? 'neg' : lev > 3 ? 'muted' : '';
@@ -196,7 +195,7 @@ function renderFunding(rows) {
     <td class="num ${cls(r.premium_pct)}">${signedPct(r.premium_pct, 4)}</td>
     <td class="num">${Number(r.total_long || 0).toFixed(2)} / ${Number(r.total_short || 0).toFixed(2)}</td>
     <td class="num ${cls(r.short_apr)}"><b>${signedPct(r.short_apr)}</b></td>
-    <td class="num">${esc(time(r.created_at))}</td></tr>`).join('') || empty(9, 'Nessuna osservazione del funding.');
+    <td class="num">${esc(time(r.created_at))}</td></tr>`).join('') || empty(9, 'Nessuna piattaforma per gli short collegata.');
 }
 
 function renderChart() {
@@ -259,44 +258,6 @@ async function load() {
 
 ITA.setupTabs('chart', (t) => { chartTab = t; if (chart) { chart.destroy(); chart = null; } renderChart(); });
 
-async function depositGate() {
-  if (!confirm('Vuoi depositare tutti gli USDC disponibili nel wallet sul contratto Gate di SynFutures?')) return;
-  let token = '';
-  try { token = localStorage.getItem('runToken') || ''; } catch (e) {}
-  if (!token) {
-    token = prompt('Token di autorizzazione (DASHBOARD_RUN_TOKEN):') || '';
-    if (!token) return;
-  }
-  const btn = $('deposit-btn');
-  const prevText = btn ? btn.textContent : '';
-  if (btn) { btn.disabled = true; btn.textContent = '⏳ Deposito in corso...'; }
-  try {
-    const r = await fetch('/api/deposit_gate', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Run-Token': token
-      },
-      body: JSON.stringify({ amount: 0 })
-    });
-    const res = await r.json().catch(() => ({}));
-    if (r.ok && res.status === 'success') {
-      try { localStorage.setItem('runToken', token); } catch (e) {}
-      alert('Deposito sul Gate completato con successo!');
-      setTimeout(load, 2000);
-    } else if (r.status === 403) {
-      try { localStorage.removeItem('runToken'); } catch (e) {}
-      alert('Errore autorizzazione: ' + (res.message || 'Token non valido o DASHBOARD_RUN_TOKEN non configurato.'));
-    } else {
-      alert('Errore deposito Gate: ' + (res.message || res.error || r.statusText || 'Errore sconosciuto'));
-    }
-  } catch(e) {
-    alert('Errore chiamata: ' + e);
-  } finally {
-    if (btn) { btn.disabled = false; btn.textContent = prevText; }
-  }
-}
-
 ITA.setupRun(load);
 load();
 setInterval(load, 30000);
@@ -341,7 +302,7 @@ def _scale_neutral_data(data: dict) -> dict:
     scale = alloc_usd / raw_init
     data = dict(data)
     status = dict(status)
-    for k in ("total_value_usd", "idle_usd", "invested_usd", "usdc_balance", "gate_usdc",
+    for k in ("total_value_usd", "idle_usd", "invested_usd", "usdc_balance",
               "hedged_notional_usd", "est_daily_funding_usd", "pnl_since_start_usd"):
         if status.get(k) is not None:
             status[k] = round(float(status[k]) * scale, 2)
@@ -397,7 +358,7 @@ def build_meta(data):
                 ["Funding incassato", f"${float(p.get('funding_earned_usd') or 0.0):,.4f}"],
                 ["Capitale coperto", f"${float(status.get('hedged_notional_usd') or 0.0):,.2f}"],
             ],
-            "note": "Spot al prezzo oracolo e short al prezzo fair di SynFutures; a ogni ciclo lo short matura "
+            "note": "Spot al prezzo oracolo e short al prezzo fair; a ogni ciclo lo short matura "
                     "il funding reale osservato. Swap, fee perp e gas sono stime (EST_*_BPS, PAPER_GAS_USD).",
         }
     wallet = None
@@ -412,8 +373,7 @@ def build_meta(data):
             "eth_usd": eth * float(eth_px) if eth_px else None,
             "min_eth": config.MIN_ETH_RESERVE,
             "warn_eth": GAS_WARN_ETH,
-            "extra": [["USDC nel wallet", f"${float(status.get('usdc_balance') or 0):,.2f}"],
-                      ["USDC sul Gate", f"${float(status.get('gate_usdc') or 0):,.2f}"]],
+            "extra": [["USDC nel wallet", f"${float(status.get('usdc_balance') or 0):,.2f}"]],
         }
     return {"mode": mode, "updated_at": data.get("snapshot_at"),
             "run_enabled": bool(RUN_TOKEN), "paper": paper, "wallet": wallet,
@@ -479,7 +439,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
-        if path not in ("/api/run", "/api/pause", "/api/resume", "/api/release_funds", "/api/deposit_gate", "/api/reset_stats"):
+        if path not in ("/api/run", "/api/pause", "/api/resume", "/api/release_funds", "/api/reset_stats"):
             self.send_response(404)
             self.end_headers()
             return
@@ -557,40 +517,6 @@ class Handler(BaseHTTPRequestHandler):
                 manager = NeutralManager(client)
                 res = manager.release_funds(target_usdc=target_amount)
                 self._json(200, res)
-            except Exception as exc:
-                self._json(500, {"status": "error", "message": str(exc)})
-            return
-
-        if path == "/api/deposit_gate":
-            amount = 0.0
-            try:
-                clen = int(self.headers.get("Content-Length", 0))
-                if clen > 0:
-                    body = json.loads(self.rfile.read(clen).decode("utf-8"))
-                    amount = float(body.get("amount", 0.0) or body.get("amount_usd", 0.0))
-            except Exception:
-                pass
-            try:
-                from base_client import BaseClient
-                from synfutures_client import SynFuturesClient
-                from tools.deposit_gate import get_status
-                client = BaseClient() if not config.PAPER_TRADING and config.WALLET_ADDRESS else None
-                sf = SynFuturesClient()
-                if not client or not client.has_signer:
-                    self._json(400, {"status": "error", "message": "Signer Web3 non configurato o bot in modalità paper."})
-                    return
-                st = get_status(client, sf)
-                if amount <= 0:
-                    amount = float(st.get("usdc_wallet", 0.0))
-                if amount <= 0:
-                    self._json(400, {"status": "error", "message": "Nessun USDC disponibile nel wallet da depositare (saldo: 0.00 USDC)."})
-                    return
-                res = None
-                try:
-                    res = sf.deposit_usdc(amount)
-                except Exception:
-                    res = client.deposit_to_gate(config.USDC, amount)
-                self._json(200, {"status": "success", "result": res, "amount": amount})
             except Exception as exc:
                 self._json(500, {"status": "error", "message": str(exc)})
             return

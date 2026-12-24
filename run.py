@@ -18,7 +18,6 @@ AGENTS_DIR = ROOT / "agents"
 
 # Dashboard ports match the coordinator's AGENT_<ID>_URL defaults.
 PORTS = {"coordinator": 3000, "perp": 3001, "yield": 3002, "neutral": 3003, "lp": 3004, "dca": 3005, "degen": 3006}
-SYNFUTURES_PORTS = {"neutral": 3102}
 INITIAL_PAPER_ALLOCS = {"yield": 3500, "dca": 2500, "neutral": 1500, "lp": 1500, "perp": 700, "degen": 300}
 
 # Never inherited from the global env: each agent must get its own via AGENT_<ID>_<VAR>,
@@ -27,7 +26,7 @@ PER_AGENT_ONLY = {
     "PRIVATE_KEY", "WALLET_ADDRESS", "SYNFUTURES_PRIVATE_KEY", "SYNFUTURES_WALLET",
     "SQLITE_DB_PATH", "PAPER_STATE_PATH", "POSITIONS_PATH", "PORTFOLIO_PATH",
     "POSITION_STATE_PATH", "POSITION_META_FILE", "PORT", "DASHBOARD_PORT",
-    "SYNFUTURES_PORT", "SYNFUTURES_SERVICE_URL", "TELEGRAM_LISTENER",
+    "TELEGRAM_LISTENER",
 }
 
 
@@ -52,9 +51,6 @@ def build_env(agent, base, active):
         if base.get("PAPER_START_USDC"):
             env["PAPER_LEGACY_START_USDC"] = base["PAPER_START_USDC"]
     env["PORT"] = env["DASHBOARD_PORT"] = str(PORTS[agent])
-    if agent in SYNFUTURES_PORTS:
-        env["SYNFUTURES_PORT"] = str(SYNFUTURES_PORTS[agent])
-        env["SYNFUTURES_SERVICE_URL"] = f"http://localhost:{SYNFUTURES_PORTS[agent]}"
     if agent == "coordinator":
         # First cycle waits for the agents (they report empty status right after boot); dashboard starts at once.
         env.setdefault("COORDINATOR_START_DELAY", "180")

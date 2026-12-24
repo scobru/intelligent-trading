@@ -88,7 +88,7 @@ class AutoRefuelTest(unittest.TestCase):
                 self.assertEqual(res["eth_swapped"], eth_to_swap)
 
     def test_manager_ensure_usdc_balance(self):
-        manager = NeutralManager(client=self.mock_client, synfutures=MagicMock())
+        manager = NeutralManager(client=self.mock_client)
         with patch.object(manager.uniswap, "auto_refuel_usdc", return_value={"status": "success"}) as mock_refuel:
             res = manager.ensure_usdc_balance()
             self.assertEqual(res, {"status": "success"})

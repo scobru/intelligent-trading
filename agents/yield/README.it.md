@@ -17,7 +17,7 @@ migliore ripaga davvero il costo dello spostamento.
 
 | Bot | Cosa fa |
 |---|---|
-| [intelligent-trading-agent](https://github.com/scobru/intelligent-trading-agent) | perpetual su SynFutures V3 |
+| [intelligent-trading-agent](https://github.com/scobru/intelligent-trading-agent) | long/short con leva su Aave V3 |
 | [intelligent-trading-agent-degen](https://github.com/scobru/intelligent-trading-agent-degen) | spot di token su Uniswap V3 (Base) |
 | **intelligent-trading-agent-yield** | rendimento passivo su lending e vault (Base) |
 

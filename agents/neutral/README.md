@@ -9,21 +9,27 @@
 > ⚠️ **Experimental software, not financial advice.** The bot trades real money on Base and can lose some or all of the capital you give it. Start with paper trading or dry-run; when you go live, use a dedicated wallet and only amounts you can afford to lose. See the **Disclaimer** section at the bottom.
 
 A **delta-neutral agent on Base**: for each asset it buys spot on Uniswap V3
-and opens a short of the same size on the SynFutures V3 perpetual. The price
+and opens a short of the same size on a perpetual. The price
 cancels out between the two legs; what is left is the **funding**, which shorts
 collect when the market is crowded with longs.
 
 It is part of the [Intelligent Trading](https://github.com/scobru/intelligent-trading)
 suite of agents for Base. Structure, dashboard, Telegram notifications,
 dry-run/paper modes and the LLM decision cycle are shared with its siblings.
-It reuses the swap code of the degen/yield bots and the SynFutures
-microservice of the perp bot, with an extra `/funding` endpoint.
+It reuses the swap code of the degen/yield bots.
+
+> **Currently idle.** Shorts used to run on SynFutures V3, which was removed after
+> the exploit of 21 December 2026. Until another venue is connected the bot opens
+> nothing, in paper mode too, and does not call the LLM. It keeps reporting its
+> balance and answering the coordinator. The strategy described below resumes once
+> `NeutralManager.load_markets()` returns markets and opening/closing the short is
+> implemented for the new venue.
 
 ---
 
 ## 💸 Where the yield comes from
 
-On SynFutures V3 funding is **continuous**. When the AMM's *fair* price is
+The model is an AMM with **continuous** funding. When the AMM's *fair* price is
 above the *mark* (spot index), longs pay shorts `|fair − mark|` per unit per
 day, and the total paid is shared among all the shorts. A short therefore
 collects:
@@ -41,12 +47,11 @@ accounts for it before deciding.
 
 ## 🧠 How a cycle works
 
-1. **Funding** — from the microservice's `/funding`: spot, mark, fair and
+1. **Funding** — spot, mark, fair and
    long/short open interest of every USDC perpetual. Every observation is
    stored in the database: decisions use the **average** of the last
    `FUNDING_LOOKBACK_HOURS` (default 24h), never a single reading.
-2. **State** — spot in the wallet, short and balance on the SynFutures Gate,
-   and the `positions.json` registry that knows which pairs belong to the
+2. **State** — spot in the wallet, the short, and the `positions.json` registry that knows which pairs belong to the
    strategy.
 3. **Automatic exits**, before consulting the model:
    - **broken hedge**: short closed/liquidated or off balance by more than
@@ -63,56 +68,21 @@ accounts for it before deciding.
    - opening + closing costs (swaps, perp fees, gas) paid back within
      `MAX_BREAKEVEN_DAYS`;
    - capital between `MIN_POSITION_USD` and `MAX_POSITION_USD`, at most
-     `MAX_ASSET_PCT` on one asset, notional ≥ the SynFutures minimum.
+     `MAX_ASSET_PCT` on one asset, notional ≥ `MIN_NOTIONAL_USD`.
 
 ### Opening and closing a pair
 
 With capital `C` and short leverage `L` (default 2):
 
 1. swap USDC → spot for the notional `N = C × L / (L + 1)`;
-2. deposit the margin `M = C − N` on the SynFutures Gate;
+2. set aside the margin `M = C − N` for the short;
 3. short **the same quantity** that was bought.
 
 If the short fails, the spot just bought is **sold right away**: a single leg
 is exactly the risk the strategy wants to avoid. Closing goes the other way
-(close the short, withdraw from the Gate, sell the spot); if a step fails the
+(close the short, sell the spot); if a step fails the
 pair stays in the registry and the next cycle sees it as a broken hedge and
 retries.
-
-### 🚪 Collateral on the SynFutures Gate
-
-On SynFutures V3 the collateral for perpetual contracts sits in the **Gate**
-contract (`0x208B443983D8BcC8578e9D86Db23FbA547071270` on Base).
-
-#### How much USDC is needed on the Gate?
-
-It depends on the sizing parameters (`MIN_POSITION_USD = $150`,
-`PERP_LEVERAGE = 2`):
-- For a minimum $150 position: $100 spot notional, $50 short margin.
-- The protocol/microservice accepts orders only up to **90%** of the Gate
-  balance (`availableMargin × 0.9`), plus a **+20%** buffer
-  (`GATE_MARGIN_BUFFER = 1.20`) to absorb negative funding or price moves
-  without risking an early close.
-- **Minimum for 1 pair (e.g. ETH):** **~60-67 USDC** on the Gate (+ 100 USDC
-  in the wallet for the spot).
-- **Minimum for 2 pairs (ETH + BTC):** **~120-135 USDC** on the Gate (+ 200
-  USDC in the wallet for the spot).
-- **$1,000 portfolio:** **~350-400 USDC** on the Gate and the rest in the
-  wallet.
-
-#### Gate management tool
-
-```bash
-# Check balances and the amount the strategy needs
-python tools/deposit_gate.py --status
-
-# Deposit the recommended amount on the Gate automatically
-python tools/deposit_gate.py --deposit
-
-# Deposit or withdraw a custom amount
-python tools/deposit_gate.py --deposit --amount 100
-python tools/deposit_gate.py --withdraw --amount 50
-```
 
 ---
 
@@ -123,11 +93,10 @@ cp .env.example .env        # keys and parameters
 docker compose up -d --build
 ```
 
-Locally without Docker you need Python 3.11 and Node 20:
+Locally without Docker you need Python 3.11:
 
 ```bash
 pip install -r requirements.txt
-(cd synfutures-service && npm install && npm run build && node dist/index.js &)
 python dashboard.py &       # dashboard at http://localhost:3000
 python main.py              # one cycle
 ```
@@ -136,12 +105,9 @@ python main.py              # one cycle
 
 | Mode | Variable | What happens |
 |---|---|---|
-| **Paper** | `PAPER_TRADING=true` | Virtual portfolio (`PAPER_START_USDC`, default $1000) with **real SynFutures prices and funding**: every cycle the short earns the observed funding. No wallet or key needed. |
+| **Paper** | `PAPER_TRADING=true` | Virtual portfolio (`PAPER_START_USDC`, default $1000) with **real prices and funding**: every cycle the short earns the observed funding. No wallet or key needed. |
 | **Dry-run** (default) | `DRY_RUN=true` | Reads the real wallet, decides, validates the limits and shows the transaction plan without signing it. |
-| **Live** | `DRY_RUN=false` | Signs swaps, the Gate deposit and the short. |
-
-The microservice always starts (funding is read from it), but in paper and
-dry-run it runs **without a key**, read-only.
+| **Live** | `DRY_RUN=false` | Signs transactions. With no venue for shorts it can only refuel USDC and sell leftover spot. |
 
 **Start with paper**: the bot does not enter until it has at least
 `FUNDING_MIN_OBSERVATIONS` observations, so for the first hours it holds by
@@ -192,8 +158,6 @@ operation history and errors. The "Run cycle now" button is enabled only with
 | `funding.py` | short funding math, dilution, costs and break-even |
 | `neutral_manager.py` | pair state, limits, opening/closing both legs |
 | `neutral_agent.py` | LLM call, JSON schema, fallback to hold |
-| `synfutures_client.py` | REST client for the microservice |
-| `synfutures-service/` | Node microservice (Oyster SDK), with the `/funding` endpoint |
 | `base_client.py`, `uniswap.py` | Base chain and Uniswap V3 swaps (as in the yield bot) |
 | `positions.py` | registry of open pairs |
 | `paper.py` | virtual portfolio that earns the real funding |

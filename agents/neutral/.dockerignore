@@ -11,5 +11,3 @@ __pycache__/
 positions.json
 paper_portfolio.json
 paper_positions.json
-synfutures-service/node_modules
-synfutures-service/dist

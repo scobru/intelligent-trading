@@ -167,7 +167,7 @@ def _handle_command(text: str, chat_id: str):
             "⚖️ <b>Neutral Agent</b>\n\n"
             "• /status - valore, capitale coperto, funding medio\n"
             "• /positions - coppie spot + short aperte\n"
-            "• /funding - funding attuale degli short su SynFutures\n"
+            "• /funding - funding attuale degli short\n"
             "• /last - ultima decisione dell'AI\n"
             "• /run - esegue subito un ciclo\n", chat_id=chat_id)
 
@@ -195,7 +195,7 @@ def _handle_command(text: str, chat_id: str):
 
     elif cmd == "/funding":
         rows = _latest().get("funding_latest", [])
-        lines = ["📡 <b>Funding short (SynFutures)</b>", SEP]
+        lines = ["📡 <b>Funding short</b>", SEP]
         for r in rows:
             lines.append(f"• {_e(r['asset'])}: {r['short_apr']:+.2f}% APR | premio {r['premium_pct']:+.4f}%")
         if not rows:

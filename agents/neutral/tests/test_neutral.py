@@ -136,7 +136,7 @@ class ManagerLimitsTest(TmpState):
     def setUp(self):
         super().setUp()
         config.PAPER_TRADING = True
-        self.mgr = NeutralManager(client=None, synfutures=None)
+        self.mgr = NeutralManager()
 
     def status(self):
         return self.mgr.get_account_status({})
@@ -208,73 +208,37 @@ class FundingHistoryTest(TmpState):
         self.assertEqual(data["funding_latest"][0]["asset"], "ETH")
 
 
-class GateMarginTest(unittest.TestCase):
-    def test_encode_gate_param(self):
-        from base_client import encode_gate_param
-        # 100 USDC (100,000,000 raw) + USDC address on Base
-        packed = encode_gate_param(config.USDC, 100000000)
-        self.assertEqual(len(packed), 32)
-        # Check amount part (first 12 bytes)
-        self.assertEqual(int.from_bytes(packed[:12], "big"), 100000000)
-        # Check token part (last 20 bytes)
-        self.assertEqual("0x" + packed[12:].hex().lower(), config.USDC.lower())
-
-    def test_recommended_gate_usdc(self):
-        # min per pair: (150 / 3) / 0.9 * 1.20 = 50 / 0.9 * 1.20 = 66.67
-        min_pair = config.min_gate_usdc_per_pair()
-        self.assertAlmostEqual(min_pair, 66.67, places=2)
-
-        # 2 configured assets (ETH, BTC) -> min 2 * 66.67 = 133.34
-        rec = config.recommended_gate_usdc()
-        self.assertAlmostEqual(rec, len(config.NEUTRAL_ASSETS) * min_pair, places=2)
-
-        # Custom capital $1000: (1000 / 3) / 0.9 * 1.20 = 444.44
-        rec_1000 = config.recommended_gate_usdc(1000.0)
-        self.assertAlmostEqual(rec_1000, 444.44, places=2)
-
-    def test_check_open_with_existing_gate_balance(self):
+class NoVenueTest(TmpState):
+    def test_live_never_opens(self):
         config.PAPER_TRADING = False
-        mgr = NeutralManager(client=None, synfutures=None)
         m = market(mark=1000, fair=1001, long_=2000, short=1000)
-        with mock.patch.object(config, "SYNFUTURES_ENABLED", True):
-            self._check_open_with_gate_balance(mgr, m)
-        reason, _ = mgr.check_open({"operation": "open", "asset": "ETH"}, {"positions": []}, {"ETH": m})
-        self.assertIn("SynFutures sospeso", reason)
+        reason, _ = NeutralManager().check_open({"operation": "open", "asset": "ETH"}, {"positions": []}, {"ETH": m})
+        self.assertEqual(reason, config.NO_VENUE_MSG)
 
-    def test_deposit_blocked_withdraw_allowed(self):
-        from base_client import BaseChainError, BaseClient
-        from synfutures_client import SynFuturesClient, SynFuturesError
-        sf = SynFuturesClient()
-        with mock.patch.object(sf, "_request") as req:
-            with self.assertRaises(SynFuturesError):
-                sf.deposit_usdc(10)
-            req.assert_not_called()
-            sf.withdraw_usdc(10)
-            req.assert_called_once()
-        with self.assertRaises(BaseChainError):
-            BaseClient.deposit_to_gate(mock.MagicMock(), config.USDC, 10)
+    def test_live_status_and_release_without_venue(self):
+        config.PAPER_TRADING = False
+        client = mock.MagicMock(address="0x1")
+        client.eth_balance.return_value = 0.01
+        client.balance_of_float.return_value = 23.0
+        mgr = NeutralManager(client)
+        self.assertEqual(mgr.get_account_status(mgr.load_markets())["total_value_usd"], 23.0)
+        self.assertEqual(mgr.release_funds()["wallet_usdc"], 23.0)
 
-    def _check_open_with_gate_balance(self, mgr, m):
+    def test_cycle_holds_without_calling_the_ai(self):
+        import main
+        config.PAPER_TRADING = True
+        with mock.patch.object(main, "decide_action") as ai, \
+             mock.patch("telegram_bot.send_telegram_message"):
+            self.assertIsNotNone(main.run_cycle())
+            ai.assert_not_called()
+        op = db_utils.fetch_dashboard_data()["operations"][0]
+        self.assertEqual((op["operation"], op["llm_reason"]), ("hold", config.NO_VENUE_MSG))
 
-        # Scenario: Total portfolio = $300 (idle = $300).
-        # Target portion = 0.5 -> Capital = $150 ($100 notional, $50 margin).
-        # Gate already has $50 USDC.
-        # Wallet has $100 USDC.
-        # This SHOULD pass without requiring extra Gate deposit.
-        status = {
-            "total_value_usd": 300.0,
-            "idle_usd": 300.0,
-            "usdc_balance": 100.0,
-            "gate_usdc": 50.0,
-            "eth_balance": 0.01,
-            "positions": [],
-        }
-        decision = {"operation": "open", "asset": "ETH", "target_portion_of_portfolio": 0.5}
-        reason, plan = mgr.check_open(decision, status, {"ETH": m})
-        self.assertIsNone(reason)
-        self.assertEqual(plan["capital_usd"], 150.0)
-        self.assertEqual(plan["notional_usd"], 100.0)
-        self.assertEqual(plan["margin_usd"], 50.0)
+    def test_dashboard_hides_stale_funding(self):
+        db_utils.log_funding(funding.parse_markets([funding_row()]))
+        with db_utils.get_connection() as conn:
+            conn.execute("UPDATE funding_observations SET created_at = '2026-12-01T00:00:00+00:00'")
+        self.assertEqual(db_utils.fetch_dashboard_data()["funding_latest"], [])
 
     def test_release_funds(self):
         mgr = NeutralManager()

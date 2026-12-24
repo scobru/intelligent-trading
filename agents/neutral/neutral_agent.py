@@ -19,7 +19,7 @@ VALID_OPERATIONS = ("open", "close", "hold")
 SYSTEM_RULES = """You are a delta-neutral funding-carry allocator operating a wallet on Base.
 
 For each asset you can hold a hedged PAIR: spot bought on Uniswap V3 plus a
-short of the same size on the SynFutures V3 perpetual. Price moves cancel
+short of the same size on a perpetual. Price moves cancel
 out between the two legs; what remains is the funding paid to shorts when
 longs are crowded. You never bet on direction.
 

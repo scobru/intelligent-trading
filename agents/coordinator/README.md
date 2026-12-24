@@ -14,9 +14,9 @@ Il Coordinator connette e governa i 6 agenti specializzati dell'ecosistema, modu
 
 | Agente | Strategia Primaria | Focus di Rischio | Protocolli Base |
 |---|---|---|---|
-| [intelligent-trading-agent](https://github.com/scobru/intelligent-trading-agent) | **Perpetual direzionale** con leva | Alto / Trend & Momentum | SynFutures V3 (`synfutures-service`) |
+| [intelligent-trading-agent](https://github.com/scobru/intelligent-trading-agent) | **Perpetual direzionale** con leva | Alto / Trend & Momentum | Aave V3, Uniswap V3 |
 | [intelligent-trading-agent-yield](https://github.com/scobru/intelligent-trading-agent-yield) | **Rendimento passivo** su lending/vault | Minimo / Capitale parcheggiato | Aave V3, Morpho, Moonwell, ERC-4626 |
-| [intelligent-trading-agent-neutral](https://github.com/scobru/intelligent-trading-agent-neutral) | **Delta-Neutral Funding carry** | Basso / Cash & Carry | Uniswap V3 (Spot) + SynFutures V3 (Short) |
+| [intelligent-trading-agent-neutral](https://github.com/scobru/intelligent-trading-agent-neutral) | **Delta-Neutral Funding carry** | Basso / Cash & Carry | Uniswap V3 (Spot); fermo, manca una piattaforma per gli short |
 | [intelligent-trading-agent-lp](https://github.com/scobru/intelligent-trading-agent-lp) | **Liquidità concentrata AMM** | Medio / Fee harvesting & IL | Uniswap V3 NonfungiblePositionManager |
 | [intelligent-trading-agent-dca](https://github.com/scobru/intelligent-trading-agent-dca) | **DCA & Rebalancing** ponderato | Medio-basso / Accumulo WETH/BTC | Uniswap V3 con Fear & Greed multiplier |
 | [intelligent-trading-agent-degen](https://github.com/scobru/intelligent-trading-agent-degen) | **Spot speculativo / Meme** | Molto alto / Asimmetrico | Uniswap V3 con screening GoPlus Security |
