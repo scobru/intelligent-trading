@@ -272,16 +272,18 @@ class Coordinator:
                 treasury_eth=treasury_bals.get("eth", 0.0),
                 eth_price=eth_price
             )
-            # Same for shares and drift; the actions stay the ones just executed
+
+        if config.PAPER_TRADING:
+            self._sync_zero_allocation_pauses(agents_status)
+
+        if executed_actions:
+            # Shares and drift after the transfers; the actions stay the ones just executed
             alloc_plan["allocations"] = self.capital_allocator.compute_allocation_plan(
                 regime=regime,
                 agents_status=agents_status,
                 treasury_cash_usd=treasury_bals.get("usdc", 0.0),
                 dynamic_weights=ai_report.get("dynamic_weights")
             )["allocations"]
-
-        if config.PAPER_TRADING:
-            self._sync_zero_allocation_pauses(agents_status)
 
         # 8. Salvataggio snapshot SQLite
         logger.info("8/8 Archiviazione snapshot di portafoglio...")

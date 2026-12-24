@@ -11,9 +11,9 @@ import config
 
 logger = logging.getLogger(__name__)
 
-STABLE_ASSETS = {"USDC", "USDBC", "USDT", "DAI", "EURC"}
-
 class RiskEngine:
+    STABLE_ASSETS = {"USDC", "USDBC", "USDT", "DAI", "EURC"}
+
     def __init__(self):
         self.max_drawdown_24h_pct = config.MAX_PORTFOLIO_DRAWDOWN_24H_PCT
 
@@ -107,7 +107,7 @@ class RiskEngine:
                 # USDC in lending o vault non ha esposizione al prezzo; i depositi in WETH, wstETH, ecc. si'
                 net_long_usd += float(st.get("paper_scale", 1.0)) * sum(
                     float(p.get("value_usd") or 0.0) for p in pos_list
-                    if isinstance(p, dict) and str(p.get("asset") or "USDC").upper() not in STABLE_ASSETS)
+                    if isinstance(p, dict) and str(p.get("asset") or "USDC").upper() not in self.STABLE_ASSETS)
 
         net_delta_usd = net_long_usd - net_short_usd
         net_delta_ratio = net_delta_usd / total_equity if total_equity > 0 else 0.0
