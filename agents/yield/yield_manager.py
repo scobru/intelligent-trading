@@ -723,16 +723,22 @@ class YieldManager:
         else:
             raw = int(adapter.balance_raw() * fraction)
             raw = min(raw, adapter.withdrawable_raw())
+            if raw <= 0:
+                raise BaseChainError(f"nessuna liquidita' prelevabile da {pos.get('symbol')}")
             fn = adapter.withdraw_fn(raw)
         txs.append(self._send(fn, f"withdraw {pos.get('project')} {pos.get('symbol')}"))
         received_raw = self.client.balance_of(adapter.asset) - before
 
         # se il pool non aveva liquidita' sufficiente il prelievo e' parziale
         remaining_usd = protocols.raw_to_float(adapter.balance_raw(), asset_sym) * self.prices().get(asset_sym, 0.0)
-        effective_fraction = 1.0 if remaining_usd < config.DUST_USD else fraction
+        received_usd = protocols.raw_to_float(received_raw, asset_sym) * self.prices().get(asset_sym, 0.0)
+        if remaining_usd < config.DUST_USD:
+            effective_fraction = 1.0
+        else:
+            # mai chiudere nel registro una posizione che ha ancora fondi
+            effective_fraction = min(fraction, received_usd / (received_usd + remaining_usd))
         self.store.record_withdraw(pos["pool_id"], effective_fraction)
 
-        received_usd = protocols.raw_to_float(received_raw, asset_sym) * self.prices().get(asset_sym, 0.0)
         if asset_sym != "USDC" and received_raw > 0:
             before_usdc = self.client.balance_of(config.USDC)
             txs.append(self._swap(adapter.asset, config.USDC, received_raw, f"{asset_sym} -> USDC"))

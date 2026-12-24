@@ -533,10 +533,21 @@ class ERC4626Adapter(Adapter):
         return int(self.vault.functions.convertToAssets(shares).call())
 
     def withdrawable_raw(self, owner: str = None) -> int:
+        owner = self._owner(owner)
         try:
-            return int(self.vault.functions.maxWithdraw(self._owner(owner)).call())
+            limit = int(self.vault.functions.maxWithdraw(owner).call())
         except Exception:
             return self.balance_raw(owner)
+        if limit > 0:
+            return limit
+        # Morpho Vault V2 risponde sempre 0 a maxWithdraw/maxRedeem: lo dice solo la simulazione
+        shares = int(self.vault.functions.balanceOf(owner).call())
+        if shares == 0:
+            return 0
+        try:
+            return int(self.vault.functions.redeem(shares, owner, owner).call({"from": owner}))
+        except Exception:
+            return 0
 
     def deposit_fn(self, amount_raw: int):
         return self.vault.functions.deposit(int(amount_raw), self.client.address)
@@ -544,7 +555,10 @@ class ERC4626Adapter(Adapter):
     def withdraw_fn(self, amount_raw: Optional[int], owner: str = None):
         owner = self._owner(owner)
         if amount_raw is None:
-            shares = int(self.vault.functions.maxRedeem(owner).call())
+            # 0 = Morpho Vault V2 (o vault illiquido): si chiede tutto, al peggio la tx fallisce.
+            # redeem(0) invece riuscirebbe senza restituire nulla.
+            shares = (int(self.vault.functions.maxRedeem(owner).call())
+                      or int(self.vault.functions.balanceOf(owner).call()))
             return self.vault.functions.redeem(shares, self.client.address, owner)
         return self.vault.functions.withdraw(int(amount_raw), self.client.address, owner)
 
