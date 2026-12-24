@@ -17,7 +17,7 @@ import requests
 
 import config
 import db_utils
-from llm_providers import DEADLINE_SECONDS, Provider, with_deadline
+from llm_providers import DEADLINE_SECONDS, Provider, error_detail, with_deadline
 
 logger = logging.getLogger(__name__)
 
@@ -239,7 +239,7 @@ class AiStrategist:
 
                 resp = with_deadline(call) if has_backup else call()
                 if resp.status_code != 200:
-                    raise ValueError(f"{provider.name} API error (status {resp.status_code}): {resp.text[:200]}")
+                    raise ValueError(error_detail(provider, resp.status_code, resp.text))
                 data = resp.json()
                 choices = data.get("choices") or []
                 if not choices:

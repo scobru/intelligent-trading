@@ -65,9 +65,15 @@ def with_deadline(call: Callable[[], Any]) -> Any:
     return value
 
 
+def error_detail(provider: Provider, status: int, body: Any) -> str:
+    """Errore HTTP su una riga con il corpo (es. quale quota e' stata superata), senza la chiave."""
+    text = " ".join(str(body or "").split()).replace(provider.api_key, "***")
+    return f"HTTP {status}: {text[:1500] or 'nessun dettaglio'}"
+
+
 def chat(provider: Provider, messages: List[Dict[str, str]], has_backup: bool = False, **kwargs):
     """Una richiesta a un provider. Con un altro provider pronto non insiste: niente retry e attesa limitata."""
-    from openai import OpenAI  # il coordinator usa requests e non installa openai
+    from openai import APIStatusError, OpenAI  # il coordinator usa requests e non installa openai
 
     client_options = {"timeout": DEADLINE_SECONDS, "max_retries": 0} if has_backup else {}
     if "timeout" in kwargs:
@@ -75,7 +81,10 @@ def chat(provider: Provider, messages: List[Dict[str, str]], has_backup: bool = 
     client = OpenAI(base_url=provider.base_url, api_key=provider.api_key, **client_options)
 
     def call():
-        return client.chat.completions.create(
-            model=provider.model, messages=messages, extra_body=provider.params, **kwargs)
+        try:
+            return client.chat.completions.create(
+                model=provider.model, messages=messages, extra_body=provider.params, **kwargs)
+        except APIStatusError as exc:  # il suo messaggio riporta solo il codice
+            raise RuntimeError(error_detail(provider, exc.status_code, exc.body)) from exc
 
     return with_deadline(call) if has_backup else call()

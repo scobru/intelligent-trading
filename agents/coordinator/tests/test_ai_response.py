@@ -69,3 +69,10 @@ def test_report_names_the_provider_that_answered(monkeypatch):
     s, _ = strategist(monkeypatch, [GEMINI, OPENROUTER], [reply(content=""), reply(content=G)])
     result = s.analyze_and_optimize({"regime": "BALANCED"}, {})
     assert (result["source"], result["ai_engine"]) == ("openrouter_ai", "OpenRouter (m1)")
+
+
+def test_http_error_is_logged_with_its_details(monkeypatch, caplog):
+    refused = MagicMock(status_code=429, text='{"message": "Quota exceeded",' + " " * 300 + '"quotaId": "PerDay"}')
+    s, _ = strategist(monkeypatch, [GEMINI, OPENROUTER], [refused, reply(content=G)])
+    assert s._call_llm("x") == (GOOD, OPENROUTER)
+    assert "HTTP 429" in caplog.text and "PerDay" in caplog.text
