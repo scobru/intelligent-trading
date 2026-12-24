@@ -1,0 +1,51 @@
+"""
+Provider LLM affiancati: OpenRouter e Google Gemini, entrambi con API compatibile OpenAI.
+
+Sono attivi quelli con la chiave impostata, OpenRouter per primo. Chi chiama passa al
+successivo quando uno non risponde o da' una risposta inutilizzabile.
+File identico in ogni agente (verificato da tests/test_llm_providers.py).
+"""
+
+import os
+from typing import Any, Dict, List, NamedTuple
+
+
+class Provider(NamedTuple):
+    name: str
+    base_url: str
+    api_key: str
+    model: str
+    params: Dict[str, Any]  # parametri della richiesta propri del provider
+
+
+def get_providers(default_openrouter_model: str = "openrouter/free") -> List[Provider]:
+    def env(name: str, default: str = "") -> str:
+        return (os.getenv(name) or "").strip() or default
+
+    providers = [
+        Provider("OpenRouter", env("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
+                 env("OPENROUTER_API_KEY"), env("OPENROUTER_MODEL", default_openrouter_model),
+                 {"temperature": 0.2}),
+        # Gemini 3.x: temperature e' deprecata; il ragionamento non si spegne, "low" lo tiene breve
+        Provider("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai",
+                 env("GEMINI_API_KEY"), env("GEMINI_MODEL", "gemini-3.8-flash"),
+                 {"reasoning_effort": "low"}),
+    ]
+    return [p for p in providers if p.api_key]
+
+
+def describe(providers: List[Provider]) -> str:
+    return " + ".join(f"{p.name} ({p.model})" for p in providers) or "nessun provider AI"
+
+
+def chat(provider: Provider, messages: List[Dict[str, str]], has_backup: bool = False, **kwargs):
+    """Una richiesta a un provider. Con un altro provider pronto non insiste: niente retry, 60 s."""
+    from openai import OpenAI  # il coordinator usa requests e non installa openai
+
+    # shortcut: il timeout vale per singola lettura, serve una scadenza totale se un provider risponde a goccia
+    client_options = {"timeout": 60.0, "max_retries": 0} if has_backup else {}
+    if "timeout" in kwargs:
+        client_options["timeout"] = kwargs.pop("timeout")
+    client = OpenAI(base_url=provider.base_url, api_key=provider.api_key, **client_options)
+    return client.chat.completions.create(
+        model=provider.model, messages=messages, extra_body=provider.params, **kwargs)

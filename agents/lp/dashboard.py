@@ -298,7 +298,7 @@ HTML = r"""<!DOCTYPE html>
       <div class="desc" id="ai-reason">L'agente valuterà la posizione LP al prossimo intervallo o con "Esegui ciclo ora".</div>
     </div>
     <div class="kv">
-      <div><b>Modello:</b> OpenRouter (Llama 3.3 70B)</div>
+      <div><b>Modello:</b> OpenRouter / Gemini</div>
       <div><b>Strategia:</b> Liquidità concentrata dinamica + re-centering anti-whipsaw</div>
     </div>
   </section>

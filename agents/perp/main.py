@@ -1,6 +1,7 @@
 from indicators import analyze_multiple_tickers
 from news_feed import fetch_latest_news
-from trading_agent import previsione_trading_agent, OPENROUTER_MODEL
+from llm_providers import describe, get_providers
+from trading_agent import previsione_trading_agent
 from utils import check_stop_loss
 from whalealert import format_whale_alerts_to_string
 from sentiment import get_sentiment
@@ -23,10 +24,8 @@ if db_utils.is_bot_paused():
     print(f"⏸️ Bot in stato di PAUSA ({pinfo.get('reason', 'Pausa attiva')}). Ciclo ignorato.")
     sys.exit(0)
 
-OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
-
-if not OPENROUTER_API_KEY:
-    raise RuntimeError("OPENROUTER_API_KEY mancante nel .env")
+if not get_providers():
+    raise RuntimeError("OPENROUTER_API_KEY o GEMINI_API_KEY mancante nel .env")
 
 try:
     if PAPER_TRADING:
@@ -90,7 +89,7 @@ try:
         system_prompt_template = f.read()
     system_prompt = system_prompt_template.format(portfolio_data, msg_info)
 
-    print(f"🤖 L'agente AI (OpenRouter {OPENROUTER_MODEL}) sta decidendo la sua azione...")
+    print(f"🤖 L'agente AI {describe(get_providers())} sta decidendo la sua azione...")
     out = previsione_trading_agent(system_prompt, symbols=tickers)
     print(f"   Segnale generato: {json.dumps(out, indent=2)}")
 

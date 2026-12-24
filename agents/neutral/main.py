@@ -8,13 +8,13 @@ si tiene spot contro short e si incassa il funding quando i long pagano.
 """
 
 import json
-import os
 import sys
 
 import config
 import db_utils
 import funding
-from neutral_agent import OPENROUTER_MODEL, decide_action
+from llm_providers import describe, get_providers
+from neutral_agent import decide_action
 from neutral_manager import NeutralManager
 from synfutures_client import SynFuturesClient
 
@@ -133,7 +133,7 @@ def run_cycle():
     with open("system_prompt.txt", encoding="utf-8") as f:
         system_prompt = f.read().format(portfolio_data, context)
 
-    print(f"🤖 L'agente AI (OpenRouter {OPENROUTER_MODEL}) sta decidendo...")
+    print(f"🤖 L'agente AI {describe(get_providers())} sta decidendo...")
     decision = decide_action(system_prompt)
     print(f"   Decisione: {json.dumps(decision, indent=2)}")
 
@@ -193,8 +193,8 @@ if __name__ == "__main__":
 
     if not config.PAPER_TRADING and not config.WALLET_ADDRESS:
         raise RuntimeError("WALLET_ADDRESS mancante nel .env (non serve solo in PAPER_TRADING)")
-    if not os.getenv("OPENROUTER_API_KEY"):
-        raise RuntimeError("OPENROUTER_API_KEY mancante nel .env")
+    if not get_providers():
+        raise RuntimeError("OPENROUTER_API_KEY o GEMINI_API_KEY mancante nel .env")
 
     try:
         run_cycle()

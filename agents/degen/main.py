@@ -19,7 +19,8 @@ from indicators import analyze_multiple_tickers
 from news_feed import fetch_latest_news
 from sentiment import get_sentiment
 from spot_trader import SpotTrader
-from trading_agent import OPENROUTER_MODEL, previsione_trading_agent
+from llm_providers import describe, get_providers
+from trading_agent import previsione_trading_agent
 
 # Quanti asset passano per l'analisi tecnica completa (ogni asset costa
 # diverse chiamate HTTP: l'universo intero sarebbe sprecato)
@@ -157,7 +158,7 @@ def run_cycle():
     with open("system_prompt.txt", encoding="utf-8") as f:
         system_prompt = f.read().format(portfolio_data, msg_info)
 
-    print(f"🤖 L'agente AI (OpenRouter {OPENROUTER_MODEL}) sta decidendo...")
+    print(f"🤖 L'agente AI {describe(get_providers())} sta decidendo...")
     decision = previsione_trading_agent(system_prompt)
     print(f"   Segnale generato: {json.dumps(decision, indent=2)}")
 
@@ -214,8 +215,8 @@ if __name__ == "__main__":
 
     if not config.WALLET_ADDRESS:
         raise RuntimeError("WALLET_ADDRESS mancante nel .env")
-    if not os.getenv("OPENROUTER_API_KEY"):
-        raise RuntimeError("OPENROUTER_API_KEY mancante nel .env")
+    if not get_providers():
+        raise RuntimeError("OPENROUTER_API_KEY o GEMINI_API_KEY mancante nel .env")
 
     try:
         run_cycle()

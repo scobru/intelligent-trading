@@ -1,4 +1,3 @@
-from openai import OpenAI
 from dotenv import load_dotenv
 import os
 import json
@@ -6,12 +5,12 @@ import re
 import time
 import logging
 
+import llm_providers
+
 load_dotenv()
 
 logger = logging.getLogger(__name__)
 
-# Modello configurabile: i router "free" possono restituire risposte vuote,
-# in quel caso basta puntare OPENROUTER_MODEL a un modello stabile.
 from config import (
     DEFAULT_SLIPPAGE_BPS,
     DEFAULT_STOP_LOSS_PCT,
@@ -19,26 +18,7 @@ from config import (
     MAX_SLIPPAGE_BPS,
 )
 
-OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openrouter/free")
 MAX_LLM_ATTEMPTS = int(os.getenv("OPENROUTER_MAX_ATTEMPTS", "3"))
-
-# OpenRouter API Key
-OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
-
-def get_openrouter_client():
-    key = os.getenv("OPENROUTER_API_KEY")
-    if not key:
-        raise RuntimeError("OPENROUTER_API_KEY mancante nel .env")
-    return OpenAI(
-        base_url="https://openrouter.ai/api/v1",
-        api_key=key,
-    )
-
-# Fallback client instance for compatibility
-client = OpenAI(
-    base_url="https://openrouter.ai/api/v1",
-    api_key=OPENROUTER_API_KEY or "missing-openrouter-key",
-)
 
 SYSTEM_RULES = """You are a speculative spot trading agent operating a wallet on Base.
 
@@ -151,7 +131,7 @@ def _safe_hold_signal(reason: str) -> dict:
 
 def _extract_message_text(response) -> str:
     """
-    Estrae il testo dalla risposta OpenRouter gestendo i casi in cui
+    Estrae il testo dalla risposta del provider gestendo i casi in cui
     `message.content` è None (tipico dei modelli free) o una lista di parti.
     """
     choices = getattr(response, "choices", None) or []
@@ -198,28 +178,32 @@ def _api_error(response):
 
 def previsione_trading_agent(prompt: str, max_attempts: int = None) -> dict:
     """
-    Invia il prompt all'LLM tramite OpenRouter e restituisce il segnale di trading.
+    Invia il prompt all'LLM (OpenRouter e Gemini, alternati) e restituisce il segnale di trading.
 
     Se il modello risponde vuoto o con JSON non valido riprova; esaurititi i
     tentativi restituisce un segnale 'hold' invece di far fallire l'intero ciclo.
     """
-    cl = get_openrouter_client()
-    attempts = max_attempts or MAX_LLM_ATTEMPTS
+    providers = llm_providers.get_providers()
+    if not providers:
+        raise RuntimeError("OPENROUTER_API_KEY o GEMINI_API_KEY mancante nel .env")
+    # Almeno un tentativo per provider, alternandoli
+    attempts = max(max_attempts or MAX_LLM_ATTEMPTS, len(providers))
     last_error = None
 
     for attempt in range(1, attempts + 1):
+        provider = providers[(attempt - 1) % len(providers)]
         try:
-            response = cl.chat.completions.create(
-                model=OPENROUTER_MODEL,
-                messages=[
+            response = llm_providers.chat(
+                provider,
+                [
                     {"role": "system", "content": SYSTEM_RULES},
                     {"role": "user", "content": prompt}
                 ],
+                has_backup=len(providers) > 1,
                 response_format={"type": "json_object"},
-                temperature=0.2,
             )
         except Exception as exc:
-            last_error = f"Chiamata OpenRouter fallita: {type(exc).__name__}: {exc}"
+            last_error = f"Chiamata {provider.name} fallita: {type(exc).__name__}: {exc}"
             logger.warning("[LLM] tentativo %s/%s — %s", attempt, attempts, last_error)
             print(f"⚠️  [LLM] tentativo {attempt}/{attempts}: {last_error}")
             if attempt < attempts:
@@ -228,7 +212,7 @@ def previsione_trading_agent(prompt: str, max_attempts: int = None) -> dict:
 
         api_error = _api_error(response)
         if api_error:
-            last_error = f"OpenRouter ha restituito un errore: {api_error}"
+            last_error = f"{provider.name} ha restituito un errore: {api_error}"
             logger.warning("[LLM] tentativo %s/%s — %s", attempt, attempts, last_error)
             print(f"⚠️  [LLM] tentativo {attempt}/{attempts}: {last_error}")
             if attempt < attempts:
@@ -243,7 +227,7 @@ def previsione_trading_agent(prompt: str, max_attempts: int = None) -> dict:
             except Exception:
                 pass
             last_error = (
-                f"Risposta vuota dal modello {OPENROUTER_MODEL} "
+                f"Risposta vuota dal modello {provider.name} {provider.model} "
                 f"(finish_reason={finish_reason})"
             )
             logger.warning("[LLM] tentativo %s/%s — %s", attempt, attempts, last_error)
@@ -255,7 +239,7 @@ def previsione_trading_agent(prompt: str, max_attempts: int = None) -> dict:
         try:
             return _clean_and_parse_json(output_text)
         except Exception as exc:
-            last_error = f"JSON non valido: {type(exc).__name__}: {exc}"
+            last_error = f"JSON non valido da {provider.name}: {type(exc).__name__}: {exc}"
             logger.warning("[LLM] tentativo %s/%s — %s", attempt, attempts, last_error)
             print(f"⚠️  [LLM] tentativo {attempt}/{attempts}: {last_error}")
             if attempt < attempts:

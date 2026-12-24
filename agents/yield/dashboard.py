@@ -120,7 +120,7 @@ HTML = r"""<!DOCTYPE html>
       <div class="desc" id="ai-reason">L'agente elaborerà i pool al prossimo intervallo o con "Esegui ciclo ora".</div>
     </div>
     <div class="kv">
-      <div><b>Modello:</b> OpenRouter</div>
+      <div><b>Modello:</b> OpenRouter / Gemini</div>
       <div><b>Input:</b> scansione pool DefiLlama + posizioni + limiti di rischio</div>
     </div>
   </section>

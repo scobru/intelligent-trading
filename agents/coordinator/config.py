@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
+import llm_providers
+
 # Carica .env se presente
 load_dotenv()
 
@@ -197,9 +199,8 @@ REGIME_TARGET_WEIGHTS = {
     }
 }
 
-# --- AI Macro Strategist (OpenRouter) ---
-OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
-OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "deepseek/deepseek-chat").strip()
+# --- AI Macro Strategist (OpenRouter + Gemini) ---
+LLM_PROVIDERS = llm_providers.get_providers("deepseek/deepseek-chat")
 DYNAMIC_PERFORMANCE_REBALANCE = _b("DYNAMIC_PERFORMANCE_REBALANCE", True)
 MAX_PERFORMANCE_WEIGHT_SHIFT = _f("MAX_PERFORMANCE_WEIGHT_SHIFT", 0.10)
 

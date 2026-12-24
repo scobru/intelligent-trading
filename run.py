@@ -85,8 +85,8 @@ def missing_settings(agent, env):
     if agent == "perp" and env.get("PAPER_TRADING", "").lower() != "true" and not (
             env.get("PRIVATE_KEY") or env.get("SYNFUTURES_PRIVATE_KEY")):
         missing.append("AGENT_PERP_PRIVATE_KEY")
-    if not env.get("OPENROUTER_API_KEY"):
-        missing.append("OPENROUTER_API_KEY")
+    if not (env.get("OPENROUTER_API_KEY") or env.get("GEMINI_API_KEY")):
+        missing.append("OPENROUTER_API_KEY or GEMINI_API_KEY")
     return missing
 
 
