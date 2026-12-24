@@ -224,9 +224,6 @@ data/
 paper_portfolio.json
 paper_positions.json
 
-# Node (synfutures-service)
-node_modules/
-dist/
 paper_portfolio.json
 
 # Graphify

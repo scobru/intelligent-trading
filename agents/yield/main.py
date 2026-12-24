@@ -2,7 +2,7 @@
 Un ciclo dell'agente yield: scoperta, riconoscimento on-chain, stato,
 uscite di rischio, decisione, esecuzione.
 
-Fratello dei bot perp (SynFutures) e spot (degen): stessa struttura, stesso
+Fratello dei bot perp e spot (degen): stessa struttura, stesso
 ciclo decisionale, ma qui non si specula sul prezzo. Si cerca il miglior
 rendimento passivo su Base e ci si sposta solo quando conviene davvero.
 """

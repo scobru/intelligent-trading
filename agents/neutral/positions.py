@@ -1,7 +1,7 @@
 """
 Registro delle coppie delta-neutral aperte (una per asset).
 
-On-chain si vedono solo il saldo spot nel wallet e lo short su SynFutures:
+On-chain si vedono solo il saldo spot nel wallet e lo short:
 che cosa appartiene alla strategia, quando e' stata aperta, con che funding
 e quanto capitale ci si e' messo lo sa solo questo registro. Serve per il
 P&L, per il tempo minimo di permanenza e per riconoscere un hedge rotto

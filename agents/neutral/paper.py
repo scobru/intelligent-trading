@@ -1,9 +1,9 @@
 """
 Paper trading: portafoglio finto, prezzi e funding veri.
 
-Ogni coppia virtuale compra lo spot al prezzo oracolo di SynFutures e apre
+Ogni coppia virtuale compra lo spot al prezzo oracolo e apre
 lo short al prezzo fair dell'AMM (quello a cui si eseguirebbe davvero). A
-ogni ciclo lo short matura il funding *corrente* osservato su SynFutures,
+ogni ciclo lo short matura il funding *corrente* osservato,
 per il tempo trascorso dall'ultimo ciclo: e' la stessa idea del bot yield,
 che fa maturare l'APY reale dei pool.
 
@@ -24,8 +24,8 @@ import config
 logger = logging.getLogger(__name__)
 
 SECONDS_PER_DAY = 86_400.0
-TX_OPEN = 4    # approve + swap, deposit sul Gate, trade
-TX_CLOSE = 4   # trade, withdraw dal Gate, approve + swap
+TX_OPEN = 4    # approve + swap, deposito del margine, trade
+TX_CLOSE = 4   # trade, ritiro del margine, approve + swap
 
 
 class PaperBook:

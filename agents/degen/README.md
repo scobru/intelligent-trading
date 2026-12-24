@@ -16,7 +16,7 @@ in front of every purchase.
 It is part of the [Intelligent Trading](https://github.com/scobru/intelligent-trading)
 suite of agents for Base, and it is the spot sibling of the
 [perp bot](https://github.com/scobru/intelligent-trading-agent-perp), which
-trades SynFutures V3 perpetuals. Structure, dashboard, Telegram notifications
+trades leveraged long/short on Aave V3. Structure, dashboard, Telegram notifications
 and decision cycle are the same: the execution layer changes and token
 selection is added.
 

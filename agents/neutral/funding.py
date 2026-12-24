@@ -1,8 +1,8 @@
 """
-Funding di SynFutures V3 e selezione delle coppie da coprire.
+Funding dei perpetual e selezione delle coppie da coprire.
 
-Come funziona il funding in SynFutures V3 (Oyster AMM): e' continuo, non a
-scadenze. Quando il prezzo "fair" dell'AMM e' sopra il mark (index spot), i
+Il modello e' quello di un AMM con funding continuo, non a scadenze.
+Quando il prezzo "fair" dell'AMM e' sopra il mark (index spot), i
 long pagano gli short |fair - mark| per unita' al giorno; il totale pagato
 dai long viene diviso fra tutti gli short. Quindi uno short incassa:
 
@@ -56,7 +56,7 @@ def to_apr(daily_rate: float) -> float:
 
 def parse_markets(raw_rows: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
     """
-    Dalle righe di /funding tiene i mercati configurati (perp in USDC) e
+    Dalle righe grezze del funding tiene i mercati configurati (perp in USDC) e
     calcola premio e APR istantaneo dello short.
     """
     out: Dict[str, Dict[str, Any]] = {}

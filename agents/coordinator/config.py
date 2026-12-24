@@ -89,7 +89,7 @@ AGENTS = {
         "color": "#8b5cf6",  # Viola
         "icon": "⚖️",
         "type": "arbitrage",
-        "description": "Funding rate carry (Spot Uniswap V3 + Short SynFutures V3)"
+        "description": "Funding rate carry (fermo: manca una piattaforma per gli short)"
     },
     "lp": {
         "id": "lp",
@@ -214,9 +214,9 @@ REBALANCE_THRESHOLD_PCT = _f("REBALANCE_THRESHOLD_PCT", 5.0)
 
 # --- Soglie Minime Operative per Agente (USD) ---
 # Se il capitale allocato o disponibile è inferiore alla soglia minima operativa,
-# il bot non può piazzare ordini (es. Neutral richiede >= $150 per spot 1x e short perp SynFutures con nozionale >= $70).
+# il bot non può piazzare ordini (es. Neutral richiede >= $150 per spot 1x e short perp con nozionale >= $70).
 AGENT_MIN_VIABLE_CAPITAL = {
-    "neutral": _f("MIN_VIABLE_NEUTRAL_USD", 150.0), # Spot 1x ($70) + Margine Gate ($35) + buffer
+    "neutral": _f("MIN_VIABLE_NEUTRAL_USD", 150.0), # Spot 1x ($70) + Margine short ($35) + buffer
     "lp": _f("MIN_VIABLE_LP_USD", 50.0),            # Concentrated LP + recentering fees
     "yield": _f("MIN_VIABLE_YIELD_USD", 50.0),      # Lending ha senso solo sopra $50
     "perp": _f("MIN_VIABLE_PERP_USD", 15.0),        # Margine minimo $10 sul bot, piu' fee e swap

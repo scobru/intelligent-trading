@@ -1,5 +1,5 @@
 """
-Esecuzione dei segnali sul wallet: l'equivalente spot di SynFuturesTrader.
+Esecuzione dei segnali sul wallet: l'equivalente spot del trader del bot perp.
 
 Nessun protocollo di terze parti — solo swap Uniswap V3 dal wallet — e
 nessun ordine che non abbia superato i limiti di rischio qui sotto.

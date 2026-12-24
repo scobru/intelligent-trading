@@ -4,23 +4,14 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONIOENCODING=utf-8 \
     PYTHONUTF8=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl ca-certificates gnupg build-essential git sqlite3 dos2unix \
-    && mkdir -p /etc/apt/keyrings \
-    && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \
-    && echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_20.x nodistro main" > /etc/apt/sources.list.d/nodesource.list \
-    && apt-get update && apt-get install -y nodejs \
+    curl ca-certificates build-essential git sqlite3 dos2unix \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
-# Neutral still shorts through the SynFutures service
-COPY agents/neutral/synfutures-service/package*.json agents/neutral/synfutures-service/tsconfig.json agents/neutral/synfutures-service/
-RUN cd agents/neutral/synfutures-service && npm install --include=dev
 COPY . .
 # one volume at /data, one subdir per agent (persistent_path() uses <agent>/data)
-RUN cd agents/neutral/synfutures-service && npm run build \
-    && cd /app \
-    && find agents -name start.sh -exec dos2unix {} \; \
+RUN find agents -name start.sh -exec dos2unix {} \; \
     && for a in coordinator perp yield neutral lp dca degen; do \
          mkdir -p /data/$a && rm -rf agents/$a/data && ln -s /data/$a agents/$a/data; \
        done

@@ -473,7 +473,7 @@ class AgentClient:
     def release_agent_funds(self, agent_id: str, amount_usd: float = 0.0) -> Dict[str, Any]:
         """
         Invia un POST /api/release_funds all'agente subordinato per vendere token allocati
-        (es. Degen) o chiudere posizioni e ritirare margine da Gate (es. SynFutures/Perp),
+        (es. Degen) o chiudere posizioni (es. Perp),
         rendendo disponibile liquidita' USDC nel wallet.
         """
         cfg = self.agents_config.get(agent_id)
@@ -500,32 +500,4 @@ class AgentClient:
             return {"status": "error", "code": resp.status_code, "message": resp.text}
         except Exception as exc:
             logger.error("Eccezione durante svincolo fondi per %s: %s", agent_id, exc)
-            return {"status": "error", "message": str(exc)}
-
-    def deposit_agent_gate(self, agent_id: str, amount_usd: float = 0.0) -> Dict[str, Any]:
-        """
-        POST /api/deposit_gate: sposta gli USDC appena ricevuti dal wallet del bot al Gate SynFutures,
-        cosi' il margine e' subito utilizzabile per aprire posizioni a leva (Perp/Neutral)
-        senza attendere il deposito automatico del ciclo successivo.
-        """
-        cfg = self.agents_config.get(agent_id)
-        if not cfg:
-            return {"status": "error", "message": f"Agente '{agent_id}' inesistente"}
-
-        url = f"{cfg['url'].rstrip('/')}/api/deposit_gate"
-        headers = {"Content-Type": "application/json"}
-        if self.run_token:
-            headers["Authorization"] = f"Bearer {self.run_token}"
-            headers["X-Run-Token"] = self.run_token
-            headers["X-Admin-Token"] = self.run_token
-
-        try:
-            resp = requests.post(url, json={"amount_usd": round(amount_usd, 2)}, headers=headers,
-                                 auth=self.auth, timeout=RELEASE_TIMEOUT_SECONDS)
-            if resp.status_code == 200:
-                logger.info("✅ Deposito Gate riuscito per %s: $%.2f", agent_id, amount_usd)
-                return {"status": "success", "agent_id": agent_id, "data": resp.json()}
-            return {"status": "error", "code": resp.status_code, "message": resp.text}
-        except Exception as exc:
-            logger.error("Eccezione durante deposito Gate per %s: %s", agent_id, exc)
             return {"status": "error", "message": str(exc)}

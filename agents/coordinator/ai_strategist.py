@@ -55,7 +55,7 @@ def parse_strategy_json(text: str) -> Dict[str, Any]:
 class AiStrategist:
     # Etichette brevi per il system prompt (label di visualizzazione, non chiavi di config)
     _MIN_CAP_LABELS = {
-        "neutral": "Neutral (spot 1x + short SynFutures)",
+        "neutral": "Neutral (spot 1x + short perp, ora fermo)",
         "lp": "LP",
         "perp": "Perp (con leva)",
         "dca": "DCA",

@@ -1,7 +1,7 @@
 """
 Un ciclo dell'agente: screening, analisi, decisione, esecuzione.
 
-Rispetto al bot perp su SynFutures cambia solo la parte operativa: qui non
+Rispetto al bot perp cambia solo la parte operativa: qui non
 esiste un protocollo di terze parti, si comprano e vendono token nel wallet.
 """
 
