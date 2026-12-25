@@ -29,6 +29,7 @@ if hasattr(sys.stderr, "reconfigure"):
 import config
 import dashboard_auth
 import db_utils
+import strategy_chat
 from coordinator import Coordinator
 
 logging.basicConfig(
@@ -189,6 +190,43 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       font-size: 11px;
       font-weight: 700;
     }
+    /* Chat strategia */
+    #chat-log { display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow-y: auto; margin-bottom: 10px; }
+    #chat-log:empty { display: none; }
+    .chat-msg {
+      max-width: 80%;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: var(--surface-2);
+      line-height: 1.5;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .chat-msg.user { align-self: flex-end; background: var(--surface-3); }
+    .chat-msg.error { color: var(--danger); }
+    .chat-proposal {
+      align-self: flex-start;
+      max-width: 80%;
+      border: 1px solid var(--primary);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .chat-proposal ul { margin: 6px 0 10px 16px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .chat-form { display: flex; gap: 8px; }
+    .chat-form input {
+      flex: 1;
+      min-width: 0;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 8px 10px;
+      font: inherit;
+    }
+    @media (max-width: 600px) {
+      .chat-msg, .chat-proposal { max-width: 100%; }
+      .chat-form input { font-size: 16px; } /* sotto i 16px iOS ingrandisce la pagina */
+    }
     /* PnL Badge per Agent Card */
     .pnl-badge {
       display: inline-flex;
@@ -296,6 +334,22 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       <span>⚡ <strong>Ribilanciamento Dinamico:</strong> Spostamento automatico fino a ±10% di peso verso la strategia con migliore rendimento.</span>
       <span id="ai-gas-note">⛽ <strong>Auto-Refuel Gas:</strong> Trasferisce ETH solo se la Tesoreria Master ha saldo disponibile (&ge; 0.0015 ETH, buffer di 0.0005 incluso) a un bot sotto 0.0015 ETH.</span>
     </div>
+  </div>
+
+  <!-- CHAT STRATEGIA -->
+  <div class="card" style="margin-bottom: 10px;">
+    <h3>Parla della strategia</h3>
+    <div class="sub" id="manual-note" style="margin-bottom: 8px;"></div>
+    <div id="chat-log" role="log" aria-live="polite"></div>
+    <div class="pills" id="chat-examples" style="margin-bottom: 8px;">
+      <button class="pill">Possiamo rivedere i token del DCA?</button>
+      <button class="pill">Possiamo fare uno short?</button>
+      <button class="pill">Come dividiamo il capitale fra i bot?</button>
+    </div>
+    <form class="chat-form" id="chat-form">
+      <input id="chat-input" maxlength="2000" autocomplete="off" placeholder="Fai una domanda o chiedi una modifica" aria-label="Messaggio per la strategia">
+      <button class="run-btn" id="chat-send">Invia</button>
+    </form>
   </div>
 
   <!-- SEZIONE GRAFICO EQUITY -->
@@ -435,6 +489,14 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       if (reasonEl) {
         reasonEl.textContent = ai.reasoning || 'Nessun briefing disponibile.';
       }
+
+      const pctList = w => Object.entries(w).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1])
+        .map(([k, v]) => `${k.toUpperCase()} ${+(v * 100).toFixed(1)}%`).join(', ');
+      const dcaManual = s.agents?.dca?.raw?.manual_weights;
+      document.getElementById('manual-note').textContent = [
+        s.manual_weights ? 'Quote fra i bot scelte da te: ' + pctList(s.manual_weights) + '.' : '',
+        dcaManual ? 'Pesi DCA scelti da te: ' + pctList(dcaManual) + '.' : ''
+      ].filter(Boolean).join(' ') || "Ogni modifica parte solo dopo la tua conferma.";
 
       // Render 5 Agents Cards
       window.publicHost = s.public_host || location.hostname;
@@ -800,6 +862,80 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       }
     }
 
+    // Chat strategia: la cronologia resta nella pagina, il server non la conserva
+    const chatHistory = [];
+    const chatLog = document.getElementById('chat-log');
+    const chatInput = document.getElementById('chat-input');
+    const chatSend = document.getElementById('chat-send');
+
+    function chatAdd(text, cls) {
+      const el = document.createElement('div');
+      el.className = 'chat-msg ' + (cls || '');
+      el.textContent = text;
+      chatLog.appendChild(el);
+      chatLog.scrollTop = chatLog.scrollHeight;
+      return el;
+    }
+
+    function chatProposal(p) {
+      const said = chatHistory[chatHistory.length - 1];
+      said.content += `\\n[Proposta mostrata: ${p.title}]`;
+      const box = document.createElement('div');
+      box.className = 'chat-proposal';
+      box.innerHTML = `<strong>${ITA.esc(p.title)}</strong><ul>${p.details.map(d => `<li>${ITA.esc(d)}</li>`).join('')}</ul>
+        <div style="display: flex; gap: 8px;"><button class="run-btn">Conferma</button><button class="pill">Annulla</button></div>`;
+      const [ok, no] = box.querySelectorAll('button');
+      const close = (text) => { ok.parentElement.textContent = text; };
+      no.onclick = () => { said.content += '\\n[Annullata]'; close('Annullata.'); };
+      ok.onclick = async () => {
+        ok.disabled = no.disabled = true;
+        ok.textContent = 'Applico...';
+        try {
+          const res = await postCmd('/api/strategy/apply', { action: p.action });
+          if (!res.ok) throw new Error(await cmdError(res));
+          said.content += '\\n[Confermata e applicata]';
+          close('✅ Applicata.');
+          refresh();
+        } catch (e) {
+          ok.disabled = no.disabled = false;
+          ok.textContent = 'Conferma';
+          chatAdd('Modifica non applicata: ' + e.message, 'error');
+        }
+      };
+      chatLog.appendChild(box);
+      chatLog.scrollTop = chatLog.scrollHeight;
+    }
+
+    async function chatAsk(text) {
+      if (!text || chatSend.disabled) return;
+      chatSend.disabled = true;
+      chatInput.value = '';
+      const mine = chatAdd(text, 'user');
+      const wait = chatAdd('Sto guardando i dati dei bot...');
+      chatHistory.push({ role: 'user', content: text });
+      try {
+        const res = await postCmd('/api/chat', { messages: chatHistory.slice(-12) });
+        if (!res.ok) throw new Error(await cmdError(res));
+        const data = await res.json();
+        wait.textContent = data.reply;
+        chatHistory.push({ role: 'assistant', content: data.reply });
+        document.getElementById('chat-examples').hidden = true;
+        if (data.proposal) chatProposal(data.proposal);
+      } catch (e) {
+        // il messaggio torna nel campo: si riprova senza riscriverlo
+        chatHistory.pop();
+        mine.remove();
+        wait.classList.add('error');
+        wait.textContent = e.message;
+        if (!chatInput.value) chatInput.value = text;
+      }
+      chatSend.disabled = false;
+      chatInput.focus();
+    }
+
+    document.getElementById('chat-form').onsubmit = (e) => { e.preventDefault(); chatAsk(chatInput.value.trim()); };
+    document.querySelectorAll('#chat-examples button').forEach(b => { b.onclick = () => chatAsk(b.textContent); });
+
     refresh();
     setInterval(refresh, 20000); // Auto-refresh ogni 20 secondi
   </script>
@@ -943,6 +1079,7 @@ class MasterDashboardHandler(BaseHTTPRequestHandler):
                 except Exception:
                     pass
             payload = dict(_latest_status_cache or {})
+            payload["manual_weights"] = db_utils.get_manual_weights()
             payload["public_host"] = _public_host((self.headers.get("Host") or "").rsplit(":", 1)[0])
             self._json(200, payload)
             return
@@ -973,6 +1110,27 @@ class MasterDashboardHandler(BaseHTTPRequestHandler):
             msg = ("Token mancante o errato" if config.DASHBOARD_RUN_TOKEN
                    else "Comandi disattivati: imposta DASHBOARD_RUN_TOKEN")
             self._json(403, {"error": "unauthorized", "message": msg})
+            return
+
+        if path in ("/api/chat", "/api/strategy/apply"):
+            coord = self.coordinator or _coordinator_instance
+            try:
+                clen = int(self.headers.get("Content-Length", 0))
+                if not 0 < clen <= 200_000:
+                    raise ValueError("dimensione non valida")
+                body = json.loads(self.rfile.read(clen))
+                if path == "/api/chat":
+                    self._json(200, strategy_chat.answer(body.get("messages"), coord))
+                else:
+                    self._json(200, {"status": "success", "message": strategy_chat.apply(body.get("action"), coord)})
+            except strategy_chat.ChatError as exc:
+                self._json(422, {"status": "error", "message": str(exc)})
+            except (ValueError, AttributeError) as exc:
+                logger.warning("Richiesta chat non valida: %s", exc)
+                self._json(400, {"status": "error", "message": "Richiesta non valida."})
+            except Exception as exc:
+                logger.error("Errore chat strategia: %s", exc, exc_info=True)
+                self._json(500, {"status": "error", "message": "Errore interno: vedi i log del coordinator."})
             return
 
         if path == "/api/run":

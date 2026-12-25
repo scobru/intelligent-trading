@@ -173,7 +173,10 @@ class Coordinator:
         # il Gas Balancer (step 4) ne ha bisogno per riconoscere i bot strutturalmente dormienti
         # (target 0%) e non sprecare ETH di refuel su di essi, prima che il CapitalAllocator
         # (step 7) calcoli il piano definitivo con pesi dinamici AI e pruning del capitale.
-        base_regime_weights = config.REGIME_TARGET_WEIGHTS.get(regime, config.REGIME_TARGET_WEIGHTS["BALANCED"])
+        manual_weights = db_utils.get_manual_weights()
+        if manual_weights:
+            logger.info("   -> Quote scelte dall'utente: %s", manual_weights)
+        base_regime_weights = manual_weights or config.REGIME_TARGET_WEIGHTS.get(regime, config.REGIME_TARGET_WEIGHTS["BALANCED"])
         for agent_id, agent_st in agents_status.items():
             agent_st["target_pct"] = base_regime_weights.get(agent_id, 1.0)
 
@@ -260,7 +263,8 @@ class Coordinator:
             regime=regime,
             agents_status=agents_status,
             treasury_cash_usd=treasury_usdc,
-            dynamic_weights=ai_report.get("dynamic_weights")
+            dynamic_weights=ai_report.get("dynamic_weights"),
+            manual_weights=manual_weights
         )
 
         if alloc_plan.get("pruned_notes"):
@@ -316,7 +320,8 @@ class Coordinator:
                 regime=regime,
                 agents_status=agents_status,
                 treasury_cash_usd=treasury_bals.get("usdc", 0.0),
-                dynamic_weights=ai_report.get("dynamic_weights")
+                dynamic_weights=ai_report.get("dynamic_weights"),
+                manual_weights=manual_weights
             )["allocations"]
 
         # 8. Salvataggio snapshot SQLite

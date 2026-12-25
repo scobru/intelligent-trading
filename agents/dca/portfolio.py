@@ -74,7 +74,10 @@ class PortfolioTracker:
         self.save()
 
     def get_target_weights(self) -> Dict[str, float]:
-        """Restituisce i pesi target correnti (personalizzati/AI o di default)."""
+        """Restituisce i pesi target correnti (scelti dall'utente, poi AI, poi di default)."""
+        manual = db_utils.get_manual_weights()
+        if manual:
+            return manual
         stored = self.state.get("target_weights")
         if stored and isinstance(stored, dict) and sum(stored.values()) > 0:
             return dict(stored)
@@ -150,6 +153,7 @@ class PortfolioTracker:
         gas_eth_val = gas_eth_qty * eth_price
 
         target_weights = self.get_target_weights()
+        manual = db_utils.get_manual_weights() is not None
 
         # Includi tutti gli asset target e gli asset detenuti con saldo significativo (> $0.10)
         # Esclude ETH nativo se non ha un peso target specifico (riservato al gas)
@@ -206,6 +210,13 @@ class PortfolioTracker:
                 else:
                     underweight.append(sym)
 
+        # Token tolti dall'utente: si vendono anche sotto la soglia di drift
+        dropped = [
+            sym for sym, a in assets_data.items()
+            if manual and sym != "USDC" and a["target_weight"] == 0
+            and a["value_usd"] >= getattr(config, "MIN_TRADE_USD", 5.0)
+        ]
+
         # Ordina per scostamento decrescente
         sorted_assets = sorted(assets_data.values(), key=lambda a: a["target_weight"], reverse=True)
 
@@ -217,11 +228,14 @@ class PortfolioTracker:
                 "price_usd": round(eth_price, 2),
                 "value_usd": round(gas_eth_val, 2),
             },
-            "needs_rebalance": needs_rebalance,
+            "needs_rebalance": needs_rebalance or bool(dropped),
+            "dropped_symbols": dropped,
+            "manual_weights": manual,
             "overweight_symbols": overweight,
             "underweight_symbols": underweight,
             "target_weights": target_weights,
-            "weights_rationale": self.state.get("weights_rationale", "Pesi di default"),
+            "weights_rationale": "Pesi scelti dall'utente" if manual
+                                 else self.state.get("weights_rationale", "Pesi di default"),
             "last_weight_recalibrate_time": self.state.get("last_weight_recalibrate_time", 0.0),
             "last_dca_time": self.state.get("last_dca_time", 0.0),
             "last_rebalance_time": self.state.get("last_rebalance_time", 0.0),

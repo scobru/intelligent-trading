@@ -28,6 +28,9 @@ def test_commands_need_the_run_token(monkeypatch):
         # a same-origin browser request used to bypass the check
         assert _post(port, "/api/emergency_stop")[0] == 403
         assert _post(port, "/api/run", token="wrong")[0] == 403
+        assert _post(port, "/api/chat")[0] == 403
+        assert _post(port, "/api/strategy/apply")[0] == 403
+        assert _post(port, "/api/chat", token="secret")[0] == 422
         assert _post(port, "/api/emergency_resume", token="secret") == (200, {"status": "resumed_all"})
         monkeypatch.setattr(config, "DASHBOARD_RUN_TOKEN", "")
         code, body = _post(port, "/api/emergency_resume", token="anything")

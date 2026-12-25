@@ -197,6 +197,27 @@ def set_bot_paused(paused: bool, reason: str = "") -> None:
         """, (reason or ("Pausa da Coordinatore/Operatore" if paused else "Operativo"), now))
 
 
+def get_manual_weights() -> Optional[Dict[str, float]]:
+    """Pesi target scelti dall'utente, None se decide l'AI. Un errore di lettura risale:
+    il ciclo si ferma, invece di operare con pesi diversi da quelli scelti."""
+    init_db()
+    with _connect() as conn:
+        row = conn.execute("SELECT value FROM bot_control WHERE key = 'manual_weights'").fetchone()
+    return json.loads(row["value"]) if row else None
+
+
+def set_manual_weights(weights: Optional[Dict[str, float]]) -> None:
+    """Fissa i pesi scelti dall'utente; None li toglie e l'AI torna a decidere.
+    Stanno qui e non nel file di stato, che il ciclo in corso riscriverebbe per intero."""
+    init_db()
+    with _connect() as conn:
+        if weights is None:
+            conn.execute("DELETE FROM bot_control WHERE key = 'manual_weights'")
+        else:
+            conn.execute("INSERT OR REPLACE INTO bot_control (key, value, updated_at) VALUES ('manual_weights', ?, ?)",
+                         (json.dumps(weights), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
+
+
 def reset_stats() -> Dict[str, int]:
     """Azzera snapshot e storico operazioni mantenendo stato e controlli."""
     init_db()

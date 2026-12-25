@@ -425,6 +425,7 @@ def get_db_data():
                     "warn_eth": GAS_WARN_ETH,
                     "extra": [["USDC nel wallet", f"${float(payload.get('wallet_usdc_balance') or 0):,.2f}"]],
                 }
+            data["tradable_sides"] = payload.get("tradable_sides")
             snapshot_id = snap["id"]
 
             # Posizioni associate
