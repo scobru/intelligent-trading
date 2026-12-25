@@ -31,6 +31,8 @@ class PortfolioTracker:
         self.load()
 
     def load(self):
+        """Dashboard e ciclo sono processi diversi e save() riscrive tutto il file: chi modifica lo
+        stato lo rilegge prima, altrimenti cancella quello che l'altro ha registrato nel frattempo."""
         try:
             with open(self.state_path, encoding="utf-8") as fh:
                 self.state = json.load(fh) or {}
@@ -50,18 +52,23 @@ class PortfolioTracker:
     def save(self):
         try:
             os.makedirs(os.path.dirname(os.path.abspath(self.state_path)), exist_ok=True)
-            with open(self.state_path, "w", encoding="utf-8") as fh:
+            # Sostituzione atomica: chi legge nel mentre non trova un file a meta' (varrebbe come stato vuoto)
+            tmp = f"{self.state_path}.{os.getpid()}.tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
                 json.dump(self.state, fh, indent=2)
+            os.replace(tmp, self.state_path)
         except OSError as exc:
             logger.warning("Impossibile salvare %s: %s", self.state_path, exc)
 
     def record_dca(self, spent_usd: float):
+        self.load()
         self.state["last_dca_time"] = time.time()
         self.state["dca_count"] = int(self.state.get("dca_count", 0)) + 1
         self.state["total_dca_spent_usd"] = float(self.state.get("total_dca_spent_usd", 0.0)) + float(spent_usd)
         self.save()
 
     def record_rebalance(self):
+        self.load()
         self.state["last_rebalance_time"] = time.time()
         self.state["rebalance_count"] = int(self.state.get("rebalance_count", 0)) + 1
         self.save()
@@ -70,6 +77,7 @@ class PortfolioTracker:
         dec = dict(decision)
         if "created_at" not in dec:
             dec["created_at"] = time.time()
+        self.load()
         self.state["last_decision"] = dec
         self.save()
 
@@ -89,6 +97,7 @@ class PortfolioTracker:
         if total <= 0:
             return self.get_target_weights()
         normalized = {k: round(v / total, 4) for k, v in new_weights.items()}
+        self.load()
         self.state["target_weights"] = normalized
         self.state["weights_rationale"] = rationale
         self.state["last_weight_recalibrate_time"] = time.time()

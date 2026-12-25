@@ -367,6 +367,21 @@ class TestManualWeights(unittest.TestCase):
         db_utils.set_manual_weights(None)
         self.assertEqual(self.manager.tracker.get_target_weights(), ai)
 
+    def test_recalibrating_from_the_dashboard_keeps_the_last_purchase(self):
+        # self.manager is the dashboard, started before the cycle process bought
+        cycle = PortfolioTracker(MagicMock(), MagicMock())
+        cycle.record_dca(50)
+        self.manager._prices = self.PRICES
+        with patch("dca_agent._ask_json", return_value=None):
+            self.manager.recalibrate_weights(force=True)
+        self.assertGreater(PortfolioTracker(MagicMock(), MagicMock()).state["last_dca_time"], 0)
+        # and a cycle already running does not undo the new weights
+        cycle.record_decision({"operation": "hold"})
+        state = PortfolioTracker(MagicMock(), MagicMock()).state
+        self.assertGreater(state["last_dca_time"], 0)
+        self.assertEqual((state["dca_count"], state["total_dca_spent_usd"]), (1, 50.0))
+        self.assertIn("target_weights", state)
+
     def test_dropped_token_is_sold_even_when_small(self):
         db_utils.set_manual_weights({"WETH": 0.55, "USDC": 0.45})
         portfolio = self._evaluate()

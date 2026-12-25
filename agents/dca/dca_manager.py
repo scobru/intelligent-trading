@@ -142,6 +142,7 @@ class DcaManager:
             import db_utils
             db_utils.set_manual_weights(None)
 
+        self.tracker.load()
         status = self.get_status()
         now = time.time()
         last_time = float(status.get("portfolio", {}).get("last_weight_recalibrate_time", 0.0))
