@@ -117,6 +117,21 @@ def _parse_target_weights(raw: str) -> Dict[str, float]:
     return {k: round(v / total, 4) for k, v in weights.items()}
 
 
+
+def validate_weights(raw) -> Dict[str, float]:
+    """Pesi scelti dall'utente, normalizzati a 1. ValueError se non utilizzabili cosi' come sono."""
+    if not isinstance(raw, dict) or not raw:
+        raise ValueError("pesi mancanti")
+    unknown = sorted(set(raw) - set(KNOWN_ASSETS))
+    if unknown:
+        raise ValueError(f"token non supportati: {', '.join(map(str, unknown))}")
+    weights = {sym: float(w) for sym, w in raw.items()}
+    total = sum(weights.values())
+    if not all(0 <= w <= 1 for w in weights.values()) or abs(total - 1) > 0.02:
+        raise ValueError("i pesi devono essere fra 0 e 1 e sommare a 1")
+    return {sym: round(w / total, 4) for sym, w in weights.items() if w > 0}
+
+
 TARGET_WEIGHTS = _parse_target_weights(
     os.getenv("TARGET_WEIGHTS", "WETH:0.25,CBBTC:0.25,LINK:0.15,UNI:0.10,AERO:0.10,USDC:0.15")
 )

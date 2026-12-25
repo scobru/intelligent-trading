@@ -333,6 +333,77 @@ class TestTacticalWeights(unittest.TestCase):
 
 
 
+class TestManualWeights(unittest.TestCase):
+    PRICES = {"USDC": 1.0, "WETH": 2500.0, "CBBTC": 60000.0, "ETH": 2500.0, "LINK": 15.0, "UNI": 10.0, "AERO": 1.0}
+
+    def setUp(self):
+        self.temp_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.temp_dir, ignore_errors=True)
+        for name in ("SQLITE_DB_PATH", "PORTFOLIO_PATH", "PAPER_STATE_PATH"):
+            p = patch(f"config.{name}", os.path.join(self.temp_dir, name))
+            p.start()
+            self.addCleanup(p.stop)
+        self.manager = DcaManager(client=MagicMock())
+
+    def _evaluate(self):
+        # $100: LINK is under both the 5% drift threshold and the $10 minimum
+        return self.manager.tracker.evaluate({"USDC": 40.0, "WETH": 0.0212, "LINK": 0.4667}, self.PRICES)
+
+    def test_validation(self):
+        self.assertEqual(config.validate_weights({"WETH": 0.6, "USDC": 0.4, "LINK": 0}), {"WETH": 0.6, "USDC": 0.4})
+        for bad in ({}, None, {"PEPE": 1}, {"WETH": 0.5}, {"WETH": 1.5, "USDC": -0.5}, {"WETH": float("nan")}):
+            with self.assertRaises(ValueError):
+                config.validate_weights(bad)
+
+    def test_user_weights_win_over_the_ai_until_removed(self):
+        ai = self.manager.tracker.update_target_weights({"WETH": 0.5, "USDC": 0.5}, "AI")
+        db_utils.set_manual_weights({"WETH": 0.6, "USDC": 0.4})
+        self.manager.tracker.record_dca(10)  # a cycle in progress rewrites the state file
+        db_utils.reset_stats()
+        self.assertEqual(PortfolioTracker(MagicMock(), MagicMock()).get_target_weights(), {"WETH": 0.6, "USDC": 0.4})
+        self.manager.tracker.state["last_weight_recalibrate_time"] = 0
+        status = self.manager._build_status({}, self.PRICES, self._evaluate(), "live")
+        self.assertFalse(status["recalibrate_due"])
+        db_utils.set_manual_weights(None)
+        self.assertEqual(self.manager.tracker.get_target_weights(), ai)
+
+    def test_recalibrating_from_the_dashboard_keeps_the_last_purchase(self):
+        # self.manager is the dashboard, started before the cycle process bought
+        cycle = PortfolioTracker(MagicMock(), MagicMock())
+        cycle.record_dca(50)
+        self.manager._prices = self.PRICES
+        with patch("dca_agent._ask_json", return_value=None):
+            self.manager.recalibrate_weights(force=True)
+        self.assertGreater(PortfolioTracker(MagicMock(), MagicMock()).state["last_dca_time"], 0)
+        # and a cycle already running does not undo the new weights
+        cycle.record_decision({"operation": "hold"})
+        state = PortfolioTracker(MagicMock(), MagicMock()).state
+        self.assertGreater(state["last_dca_time"], 0)
+        self.assertEqual((state["dca_count"], state["total_dca_spent_usd"]), (1, 50.0))
+        self.assertIn("target_weights", state)
+
+    def test_dropped_token_is_sold_even_when_small(self):
+        db_utils.set_manual_weights({"WETH": 0.55, "USDC": 0.45})
+        portfolio = self._evaluate()
+        self.assertTrue(portfolio["needs_rebalance"])
+        plan = self.manager.plan_rebalance({"portfolio": portfolio})
+        self.assertEqual((plan["from_asset"], plan["to_asset"], plan["amount_usd"]), ("LINK", "USDC", 7.0))
+        db_utils.set_manual_weights(None)
+        self.manager.tracker.update_target_weights({"WETH": 0.55, "USDC": 0.45})
+        self.assertIsNone(self.manager.plan_rebalance({"portfolio": self._evaluate()}))
+
+    def test_ai_cannot_buy_a_dropped_token(self):
+        db_utils.set_manual_weights({"WETH": 0.55, "USDC": 0.45})
+        with patch.object(self.manager, "_execute_dca") as dca, patch.object(self.manager, "_execute_rebalance") as reb:
+            self.manager.execute_action({"operation": "dca", "purchases": [
+                {"asset": "LINK", "amount_usd": 10}, {"asset": "WETH", "amount_usd": 10}]}, {})
+            self.assertEqual([p["asset"] for p in dca.call_args.args[0]["purchases"]], ["WETH"])
+            res = self.manager.execute_action({"operation": "rebalance", "from_asset": "WETH", "to_asset": "LINK",
+                                               "amount_usd": 10}, {})
+            self.assertEqual(res["status"], "rejected")
+            reb.assert_not_called()
+
+
 class TestBaseClientResilience(unittest.TestCase):
     def test_balance_of_resilience(self):
         from base_client import BaseClient

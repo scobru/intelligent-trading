@@ -178,16 +178,20 @@ class CapitalAllocator:
         regime: str,
         agents_status: Dict[str, Dict[str, Any]],
         treasury_cash_usd: float = 0.0,
-        dynamic_weights: Optional[Dict[str, float]] = None
+        dynamic_weights: Optional[Dict[str, float]] = None,
+        manual_weights: Optional[Dict[str, float]] = None
     ) -> Dict[str, Any]:
-        """Calcola l'allocazione target, gli scostamenti correnti e le azioni di ribilanciamento."""
-        raw_weights = dynamic_weights or self.target_matrices.get(regime, self.target_matrices["BALANCED"])
+        """Calcola l'allocazione target, gli scostamenti correnti e le azioni di ribilanciamento.
+        manual_weights: quote scelte dall'utente, al posto di quelle AI e senza la quota minima Perp."""
+        raw_weights = manual_weights or dynamic_weights or self.target_matrices.get(regime, self.target_matrices["BALANCED"])
         if regime == "BEAR_PANIC":
             # degen/lp are never funded in panic (rule below): a target > 0 would be a drift that never closes
             raw_weights = {k: (0.0 if k in ("degen", "lp") else v) for k, v in raw_weights.items()}
             tot = sum(raw_weights.values())
             if tot > 0:
                 raw_weights = {k: v / tot for k, v in raw_weights.items()}
+            elif manual_weights:  # scelti solo degen/lp: tutti a zero farebbe liquidare ogni bot
+                return self.compute_allocation_plan(regime, agents_status, treasury_cash_usd, dynamic_weights)
 
         # Net Worth allocabile: solo USDC/equity operativa dei bot + cassa USDC del master.
         # Il gas ETH e' escluso: i transfer muovono solo USDC, includerlo gonfia il drift
@@ -213,7 +217,8 @@ class CapitalAllocator:
             }
 
         # Applica il filtro di sostenibilità operativa / pruning del capitale (con awareness dello stato attivo)
-        boosted_weights, boost_note = self.apply_small_capital_perp_boost(raw_weights, total_net_worth, agents_status)
+        boosted_weights, boost_note = (raw_weights, None) if manual_weights else (
+            self.apply_small_capital_perp_boost(raw_weights, total_net_worth, agents_status))
         weights, pruned_notes = self.adjust_weights_for_viability(boosted_weights, total_net_worth, agents_status=agents_status)
         if boost_note:
             pruned_notes.insert(0, boost_note)
@@ -255,11 +260,15 @@ class CapitalAllocator:
             elif drift_usd < -self.min_rebalance_usd and drift_pct < -self.rebalance_threshold_pct:
                 underweight.append((agent_id, abs(drift_usd)))
 
+        def largest_other(source: str) -> str:
+            """Destinazione quando ne' degen ne' dca hanno una quota."""
+            return max((aid for aid in weights if aid != source), key=lambda aid: weights[aid], default="yield")
+
         actions: List[Dict[str, Any]] = []
         handled_overweight = set()
 
         # 1. Regola Speciale per Alta Volatilita' / Panic: Svuota LP verso Degen o DCA
-        dest_safe = "degen" if weights.get("degen", 0.0) > 0 else ("dca" if weights.get("dca", 0.0) > 0 else "yield")
+        dest_safe = "degen" if weights.get("degen", 0.0) > 0 else ("dca" if weights.get("dca", 0.0) > 0 else largest_other("lp"))
         if regime in ("HIGH_VOLATILITY", "BEAR_PANIC") and agents_equity.get("lp", 0.0) > min_sweep_idle:
             lp_bal = agents_equity.get("lp", 0.0)
             st_lp = agents_status.get("lp", {})
@@ -301,7 +310,7 @@ class CapitalAllocator:
             is_zero_target_liquid = (tgt_usd == 0.0 and pos_cnt > 0 and sweep_base >= min_sweep_idle)
 
             if is_zero_target_liquid and not (is_zero_target_idle or is_idle_sub_threshold):
-                target_dest = "degen" if weights.get("degen", 0.0) > 0 else ("dca" if weights.get("dca", 0.0) > 0 else "yield")
+                target_dest = "degen" if weights.get("degen", 0.0) > 0 else ("dca" if weights.get("dca", 0.0) > 0 else largest_other(agent_id))
                 valid_under = [u for u in underweight if allocations.get(u[0], {}).get("target_usd", 0.0) > 0]
                 if valid_under:
                     target_dest = sorted(valid_under, key=lambda x: x[1], reverse=True)[0][0]
@@ -327,7 +336,7 @@ class CapitalAllocator:
                 handled_overweight.add(agent_id)
             elif is_zero_target_idle or is_idle_sub_threshold:
                 # Destinazione: bot con il deficit più elevato tra quelli attivi, altrimenti Degen, DCA o Master Treasury
-                target_dest = "degen" if weights.get("degen", 0.0) > 0 else ("dca" if weights.get("dca", 0.0) > 0 else "yield")
+                target_dest = "degen" if weights.get("degen", 0.0) > 0 else ("dca" if weights.get("dca", 0.0) > 0 else largest_other(agent_id))
                 if underweight:
                     valid_under = [u for u in underweight if allocations.get(u[0], {}).get("target_usd", 0.0) > 0]
                     if valid_under:
@@ -351,7 +360,7 @@ class CapitalAllocator:
                 # Anche senza USDC liquidi non va usato come sorgente nel ribilanciamento standard
                 handled_overweight.add(agent_id)
             elif agent_id in ("degen", "perp"):
-                target_dest = "dca" if weights.get("dca", 0.0) > 0 else "yield"
+                target_dest = "dca" if weights.get("dca", 0.0) > 0 else largest_other(agent_id)
                 actions.append({
                     "action": "SWEEP_PROFIT",
                     "from_agent": agent_id,

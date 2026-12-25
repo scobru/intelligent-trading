@@ -346,7 +346,7 @@ function renderStatus(s) {
     ITA.renderWallet(s.mode === 'paper' ? null : s.wallet);
   }
   if ($('weights-sub')) {
-    $('weights-sub').textContent = 'AI Allocator: ' + (s.weights_rationale || 'Pesi bilanciati di default');
+    $('weights-sub').textContent = (p.manual_weights ? '' : 'AI Allocator: ') + (s.weights_rationale || 'Pesi bilanciati di default');
   }
 
   // Assets table
@@ -627,6 +627,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 status = _scale_dca_status(status)
                 status["is_paused"] = db_utils.is_bot_paused()
                 status["pause_info"] = db_utils.get_pause_info()
+                # Letti ora: lo snapshot puo' essere precedente all'ultima scelta dell'utente
+                status["manual_weights"] = db_utils.get_manual_weights()
+                status["available_assets"] = list(config.KNOWN_ASSETS)
 
                 # Popola oggetto wallet compatibile con ITA.renderWallet()
                 bals = status.get("balances") or {}
@@ -713,7 +716,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
 
-        if path not in ("/api/run", "/api/pause", "/api/resume", "/api/release_funds", "/api/recalibrate_weights", "/api/ai_recalibrate", "/api/reset_stats"):
+        if path not in ("/api/run", "/api/pause", "/api/resume", "/api/release_funds", "/api/recalibrate_weights", "/api/ai_recalibrate", "/api/reset_stats", "/api/target_weights"):
             self.send_error(404)
             return
 
@@ -728,6 +731,26 @@ class DashboardHandler(BaseHTTPRequestHandler):
             except Exception as exc:
                 logger.error("Errore reset statistiche DCA: %s", exc)
                 self._send_json(500, {"status": "error", "message": str(exc)})
+            return
+
+        if path == "/api/target_weights":  # {"weights": {...}} li fissa, {"weights": null} li ridà all'AI
+            try:
+                raw = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))["weights"]
+                weights = None if raw is None else config.validate_weights(raw)
+            except (KeyError, TypeError, ValueError) as exc:
+                self._send_json(400, {"status": "error", "message": f"Pesi non validi: {exc}"})
+                return
+            try:
+                db_utils.set_manual_weights(weights)
+            except Exception as exc:
+                logger.error("Pesi scelti dall'utente non salvati: %s", exc)
+                self._send_json(500, {"status": "error", "message": str(exc)})
+                return
+            reason = "Pesi scelti dall'utente" if weights else "Pesi di nuovo gestiti dall'AI"
+            db_utils.log_operation({"operation": "set_weights", "target_weights": weights, "reason": reason},
+                                   {"status": "success"})
+            logger.info("%s: %s", reason, weights)
+            self._send_json(200, {"status": "success", "message": reason, "weights": weights})
             return
 
         if path in ("/api/recalibrate_weights", "/api/ai_recalibrate"):

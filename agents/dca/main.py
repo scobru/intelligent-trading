@@ -165,8 +165,12 @@ def run_cycle():
         else:
             system_prompt = raw_prompt + f"\n\nPortfolio Data:\n{portfolio_data}\n\nContext:\n{context}"
 
-    print(f"🤖 Interrogazione AI: {describe(get_providers())}...")
-    decision = decide_action(system_prompt, fallback_action=algo_plan)
+    if status["portfolio"].get("manual_weights") and algo_plan["operation"] == "rebalance":
+        print("👤 Pesi scelti dall'utente: eseguo il ribilanciamento senza chiedere all'AI.")
+        decision = algo_plan
+    else:
+        print(f"🤖 Interrogazione AI: {describe(get_providers())}...")
+        decision = decide_action(system_prompt, fallback_action=algo_plan)
     print(f"   Decisione finale: {decision.get('operation', 'hold').upper()} - {decision.get('reason')}")
 
     # 5. Esecuzione

@@ -111,6 +111,12 @@ docker compose up -d --build
   variable they stay disabled. Set `MASTER_PRIVATE_KEY` for the coordinator treasury
   (`MASTER_WALLET_ADDRESS` is derived automatically if omitted) and `AUTO_REBALANCE=true`
   when live to allow automatic USDC transfers.
+- "Parla della strategia" on the coordinator dashboard is a chat that answers from the
+  strategies' live state and can propose a change: DCA tokens and weights, capital shares
+  between strategies, pause/resume. Nothing changes until you press Conferma; it then
+  applies from the next cycle, without a redeploy, and stays until you ask to go back to
+  automatic. Minimum capital and panic rules still apply to the shares you choose. It needs
+  `DASHBOARD_RUN_TOKEN` and an AI key.
 - The coordinator shows and allocates capital only across the strategies in
   `STRATEGIES`. Each card has an "Apri Dashboard" button that opens
   `http://<VPS IP>:<agent port>`: the IP is the coordinator domain resolved via

@@ -12,7 +12,7 @@ import json
 import logging
 import re
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 import requests
 
 import config
@@ -32,9 +32,9 @@ def _is_real_text(value: Any) -> bool:
             and not re.search(r"\(max \d+ caratteri\)", value))
 
 
-def parse_strategy_json(text: str) -> Dict[str, Any]:
+def last_json(text: str, usable: Callable[[Dict[str, Any]], bool]) -> Dict[str, Any]:
     """
-    Ultimo oggetto JSON completo con un briefing vero. I modelli aggiungono testo o graffe
+    Ultimo oggetto JSON completo e utilizzabile. I modelli aggiungono testo o graffe
     prima e dopo il JSON, o ripetono lo schema del prompt prima della risposta.
     """
     decoder = json.JSONDecoder()
@@ -45,12 +45,18 @@ def parse_strategy_json(text: str) -> Dict[str, Any]:
         except ValueError:
             end = pos + 1
         else:
-            if _is_real_text(obj.get("market_briefing")) and _is_real_text(obj.get("reallocation_rationale")):
+            if usable(obj):
                 found = obj
         pos = text.find("{", end)
     if found is None:
         raise ValueError(f"nessun JSON utilizzabile in: {text[:150]}")
     return found
+
+
+def parse_strategy_json(text: str) -> Dict[str, Any]:
+    """Valutazione strategica con un briefing vero."""
+    return last_json(text, lambda obj: _is_real_text(obj.get("market_briefing"))
+                     and _is_real_text(obj.get("reallocation_rationale")))
 
 class AiStrategist:
     # Etichette brevi per il system prompt (label di visualizzazione, non chiavi di config)

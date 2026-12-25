@@ -84,6 +84,8 @@ def init_db() -> None:
     );
     """)
 
+    cur.execute("CREATE TABLE IF NOT EXISTS strategy_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);")
+
     conn.commit()
     try:
         _repair_degen_gas(conn)
@@ -360,6 +362,33 @@ def get_agents_adjusted_performance(window_hours: float = 24.0) -> Dict[str, Dic
         conn.close()
     return result
 
+
+def get_manual_weights() -> Optional[Dict[str, float]]:
+    """Quote fra i bot scelte dall'utente, None se decidono regime e AI. Un errore di lettura risale:
+    il ciclo si ferma, invece di spostare capitale contro la scelta dell'utente."""
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT value FROM strategy_settings WHERE key = 'manual_weights'").fetchone()
+        weights = json.loads(row["value"]) if row else {}
+    finally:
+        conn.close()
+
+    # Un bot tolto da STRATEGIES dopo la scelta non va piu' finanziato
+    weights = {aid: w for aid, w in weights.items() if aid in config.AGENTS}
+    return weights if any(weights.values()) else None
+
+def set_manual_weights(weights: Optional[Dict[str, float]]) -> None:
+    """Fissa le quote fra i bot scelte dall'utente; None torna alla gestione automatica."""
+    conn = get_connection()
+    try:
+        if weights is None:
+            conn.execute("DELETE FROM strategy_settings WHERE key = 'manual_weights'")
+        else:
+            conn.execute("INSERT OR REPLACE INTO strategy_settings (key, value) VALUES ('manual_weights', ?)",
+                         (json.dumps(weights),))
+        conn.commit()
+    finally:
+        conn.close()
 
 def reset_stats() -> Dict[str, int]:
     """Azzera snapshot, storico operazioni ed errori mantenendo intatto lo schema."""

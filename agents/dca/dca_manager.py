@@ -102,7 +102,7 @@ class DcaManager:
         # Recalibration eligibility check
         last_recal = float(eval_data.get("last_weight_recalibrate_time", 0.0))
         time_since_recal = now - last_recal
-        recalibrate_due = config.AI_TACTICAL_WEIGHTS_ENABLED and (
+        recalibrate_due = config.AI_TACTICAL_WEIGHTS_ENABLED and not eval_data.get("manual_weights") and (
             last_recal == 0 or time_since_recal >= config.AI_RECALIBRATE_INTERVAL_HOURS * 3600.0
         )
 
@@ -138,6 +138,11 @@ class DcaManager:
         if not config.AI_TACTICAL_WEIGHTS_ENABLED and not force:
             return {"status": "disabled", "message": "AI Tactical Weights disabilitato da configurazione"}
 
+        if force:  # chiesto dall'utente: torna a decidere l'AI
+            import db_utils
+            db_utils.set_manual_weights(None)
+
+        self.tracker.load()
         status = self.get_status()
         now = time.time()
         last_time = float(status.get("portfolio", {}).get("last_weight_recalibrate_time", 0.0))
@@ -260,7 +265,7 @@ class DcaManager:
         underweight = min(assets.values(), key=lambda a: a.get("drift_pct", 0.0))
 
         if overweight["drift_pct"] < config.REBALANCE_THRESHOLD_PCT or underweight["drift_pct"] > -config.REBALANCE_THRESHOLD_PCT:
-            return None
+            return self._plan_drop(portfolio)
 
         # Importo da riequilibrare (metà della discrepanza o cap massimo)
         amount_usd = min(
@@ -270,7 +275,7 @@ class DcaManager:
         )
 
         if amount_usd < config.MIN_REBALANCE_USD:
-            return None
+            return self._plan_drop(portfolio)
 
         return {
             "operation": "rebalance",
@@ -285,11 +290,42 @@ class DcaManager:
             ),
         }
 
+    @staticmethod
+    def _plan_drop(portfolio: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Vende per intero un token tolto dall'utente, quando il ribilanciamento normale non si muove."""
+        dropped = portfolio.get("dropped_symbols")
+        if not dropped:
+            return None
+        sym = dropped[0]
+        value = portfolio["assets"][sym]["value_usd"]
+        return {
+            "operation": "rebalance",
+            "from_asset": sym,
+            "to_asset": "USDC",
+            # per difetto al centesimo: arrotondato per eccesso supererebbe il saldo
+            "amount_usd": min(int(value * 100) / 100, config.MAX_REBALANCE_USD),
+            "reason": f"Vendo {sym} (${value:.2f}): tolto dal basket dall'utente",
+        }
+
     # ------------------------------------------------------------ esecuzione
     def execute_action(self, action: Dict[str, Any], status: Dict[str, Any]) -> Dict[str, Any]:
         op = str(action.get("operation", "hold")).lower()
         if op == "hold":
             return {"status": "hold", "operation": "hold", "reason": action.get("reason", "Nessuna azione richiesta")}
+
+        # Il modello conosce tutti i token: quelli a peso zero non si comprano
+        weights = self.tracker.get_target_weights()
+
+        def buyable(sym):
+            return sym == "USDC" or weights.get(sym, 0.0) > 0
+
+        if op == "dca":
+            wanted = action.get("purchases", [])
+            action = {**action, "purchases": [p for p in wanted if buyable(p["asset"])]}
+            if wanted and not action["purchases"]:
+                return {"status": "rejected", "operation": op, "reason": "Token fuori dal basket"}
+        elif op == "rebalance" and not buyable(action["to_asset"]):
+            return {"status": "rejected", "operation": op, "reason": f"{action['to_asset']} e' fuori dal basket"}
 
         if op == "dca":
             return self._execute_dca(action, status)

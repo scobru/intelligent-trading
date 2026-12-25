@@ -425,6 +425,18 @@ class AgentClient:
         except Exception as exc:
             return {"status": "error", "message": str(exc)}
 
+    def set_dca_weights(self, weights: Optional[Dict[str, float]]) -> Dict[str, Any]:
+        """Fissa i pesi target del DCA scelti dall'utente; None li restituisce all'AI."""
+        url = f"{self.agents_config['dca']['url'].rstrip('/')}/api/target_weights"
+        try:
+            resp = requests.post(url, json={"weights": weights}, headers={"X-Run-Token": self.run_token},
+                                 timeout=TIMEOUT_SECONDS)
+            if resp.status_code == 200:
+                return resp.json()
+            return {"status": "error", "code": resp.status_code, "message": resp.text}
+        except Exception as exc:
+            return {"status": "error", "message": str(exc)}
+
     def emergency_stop_all(self, reason: str = "Circuit Breaker attivato dal Coordinator") -> Dict[str, Any]:
         """Invia /api/pause a tutti i bot simultaneamente (Circuit Breaker / Emergency Stop)."""
         logger.warning("🚨 EMERGENCY STOP su tutti i bot! Motivo: %s", reason)
