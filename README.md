@@ -61,6 +61,10 @@ is enforced in the executor's code and cannot be bypassed from the prompt.
   `resume`, `release_funds`, `reset_stats`, ...) goes through the same check
   (`dashboard_auth.py`, identical in every repository): they stay disabled
   until `DASHBOARD_RUN_TOKEN` is set.
+- **Private dashboards.** Pages and read APIs ask for the same token once and remember
+  it for 30 days in a read-only cookie; only `/health` and the icons/CSS are open.
+  Without `DASHBOARD_RUN_TOKEN` nobody can open them. Over plain `http://` the token and
+  the cookie travel unencrypted.
 - **Telegram.** A report after every cycle, error alerts, and commands
   accepted only from the configured chat.
 - **Deployment.** Python, SQLite, Docker; `captain-definition` for

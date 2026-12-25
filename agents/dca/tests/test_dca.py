@@ -504,6 +504,7 @@ class TestBaseClientResilience(unittest.TestCase):
         handler.client.address = "0x14D000000000000000000000000000000000FA28"
         handler.manager = MagicMock()
         handler.path = "/api/status"
+        handler.headers = {"X-Run-Token": "secret"}
         sent_data = {}
         def fake_send_json(status, data):
             nonlocal sent_data
@@ -516,7 +517,8 @@ class TestBaseClientResilience(unittest.TestCase):
             "prices": {"ETH": 2600.0, "USDC": 1.0},
             "gas_eth": {"amount": 0.05, "value_usd": 130.0},
         }
-        with patch("db_utils.fetch_latest_status", return_value=sample_status), \
+        with patch("dashboard.RUN_TOKEN", "secret"), \
+             patch("db_utils.fetch_latest_status", return_value=sample_status), \
              patch("db_utils.is_bot_paused", return_value=False), \
              patch("db_utils.get_pause_info", return_value={}):
             handler.do_GET()

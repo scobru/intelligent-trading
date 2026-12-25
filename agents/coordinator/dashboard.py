@@ -990,6 +990,8 @@ class MasterDashboardHandler(BaseHTTPRequestHandler):
             pass
 
     def _do_GET_internal(self):
+        if dashboard_auth.deny_read(self, config.DASHBOARD_RUN_TOKEN):
+            return
         parsed = urlparse(self.path)
         path = parsed.path
 
@@ -1102,6 +1104,8 @@ class MasterDashboardHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
+        if dashboard_auth.handle_login(self, config.DASHBOARD_RUN_TOKEN):
+            return
         parsed = urlparse(self.path)
         path = parsed.path
 

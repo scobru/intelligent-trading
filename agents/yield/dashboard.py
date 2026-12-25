@@ -382,6 +382,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if dashboard_auth.deny_read(self, RUN_TOKEN):
+            return
         path = urlparse(self.path).path
         if path in ("/", "/index.html"):
             body = HTML.encode("utf-8")
@@ -427,6 +429,8 @@ class Handler(BaseHTTPRequestHandler):
         return dashboard_auth.is_run_token_valid(self.headers, RUN_TOKEN)
 
     def do_POST(self):
+        if dashboard_auth.handle_login(self, RUN_TOKEN):
+            return
         path = urlparse(self.path).path
         if path not in ("/api/run", "/api/pause", "/api/resume", "/api/release_funds", "/api/reset_stats"):
             self.send_response(404)

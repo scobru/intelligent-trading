@@ -37,3 +37,20 @@ def test_commands_need_the_run_token(monkeypatch):
         assert code == 403 and "DASHBOARD_RUN_TOKEN" in body["message"]
     finally:
         srv.shutdown()
+
+
+def test_agent_client_identifies_itself_when_reading(monkeypatch):
+    import agent_client
+    monkeypatch.setenv("DASHBOARD_INTERNAL_TOKEN", "internal")
+    monkeypatch.setattr(config, "AGENT_RUN_TOKEN", "")
+    monkeypatch.setattr(config, "AGENT_HTTP_PASS", "")
+    seen = {}
+
+    def get(url, **kwargs):
+        seen.update(kwargs)
+        raise OSError("stop here")
+
+    monkeypatch.setattr(agent_client.requests, "get", get)
+    client = agent_client.AgentClient()
+    client.get_agent_status("perp")
+    assert seen["headers"] == {"X-Internal-Token": "internal"} and seen["auth"] is None

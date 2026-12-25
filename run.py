@@ -6,6 +6,7 @@ Per-agent settings: AGENT_<ID>_<VAR> becomes <VAR> for that agent only
 """
 
 import os
+import secrets
 import signal
 import subprocess
 import sys
@@ -111,6 +112,8 @@ def start(agent, env):
 def main():
     active = parse_strategies(os.getenv("STRATEGIES", ""))
     base = dict(os.environ)
+    # New at every boot: lets the coordinator read the agents even without DASHBOARD_RUN_TOKEN. Read-only.
+    base["DASHBOARD_INTERNAL_TOKEN"] = secrets.token_hex(32)
     procs = {}
     stopping = False
 
