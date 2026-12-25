@@ -166,7 +166,7 @@ TX_TIMEOUT_SECONDS = int(os.getenv("TX_TIMEOUT_SECONDS", 300))
 TX_DEADLINE_SECONDS = int(os.getenv("TX_DEADLINE_SECONDS", 600))
 
 # ---------------------------------------------------------------- Dashboard
-DASHBOARD_HOST = os.getenv("DASHBOARD_HOST", "0.0.0.0")
+DASHBOARD_HOST = os.getenv("DASHBOARD_HOST", "127.0.0.1")
 DASHBOARD_PORT = _i("DASHBOARD_PORT", _i("PORT", 3000))
 DASHBOARD_ADMIN_TOKEN = os.getenv("DASHBOARD_ADMIN_TOKEN", "")
 

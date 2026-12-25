@@ -4,13 +4,9 @@ services:
     restart: unless-stopped
     env_file: .env
     ports:
-      - "3000:3000"   # coordinator
-      # strategy dashboards ("Apri Dashboard" opens http://<this host>:<port>)
-      - "3001:3001" # perp
-      - "3002:3002" # yield
-      - "3004:3004" # lp
-      - "3005:3005" # dca
-      - "3006:3006" # degen
+      # Only the coordinator is published (loopback-only; put nginx/CapRover in front for HTTPS).
+      # Strategy dashboards (3001-3006) bind 127.0.0.1 inside the container and are proxied at /agent/<id>/.
+      - "127.0.0.1:3000:3000"
     volumes:
       - bot-data:/data
 

@@ -24,6 +24,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+HOST = os.getenv("DASHBOARD_HOST", "127.0.0.1")
 PORT = int(os.getenv("DASHBOARD_PORT", os.getenv("PORT", "3000")))
 import config
 import dashboard_auth  # noqa: E402
@@ -735,9 +736,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._json(200, {"message": "Ciclo avviato: la dashboard si aggiorna da sola."})
 
 
-def run_dashboard(port=PORT):
-    server = ThreadingHTTPServer(("0.0.0.0", port), DashboardHandler)
-    print(f"🌐 Dashboard Web attiva su http://0.0.0.0:{port}")
+def run_dashboard(port=PORT, host=HOST):
+    server = ThreadingHTTPServer((host, port), DashboardHandler)
+    print(f"🌐 Dashboard Web attiva su http://{host}:{port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -123,12 +123,12 @@ def handle_login(handler: BaseHTTPRequestHandler, run_token: str) -> bool:
     if not run_token.strip() or not hmac.compare_digest(token.encode(), run_token.strip().encode()):
         _send_login(handler, run_token, "Token errato.")
         return True
-    # Niente Secure: gli agenti sono pubblicati in http. I cookie valgono per host, non per porta:
-    # un solo accesso copre tutte le dashboard sullo stesso IP.
+    is_https = (handler.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower() == "https")
+    secure_attr = "; Secure" if is_https else ""
     handler.send_response(303)
     handler.send_header("Location", "/")
     handler.send_header("Set-Cookie", f"{READ_COOKIE}={_read_cookie_value(run_token)}; Path=/; "
-                                      f"Max-Age={READ_COOKIE_MAX_AGE}; HttpOnly; SameSite=Lax")
+                                      f"Max-Age={READ_COOKIE_MAX_AGE}; HttpOnly; SameSite=Lax{secure_attr}")
     handler.send_header("Content-Length", "0")
     handler.end_headers()
     return True

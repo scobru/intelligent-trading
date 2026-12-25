@@ -93,3 +93,14 @@ def test_subagents_get_own_paper_budget_and_ledger():
 def test_subagents_get_legacy_global_start():
     env = run.build_env("degen", {"PAPER_START_USDC": "10000"}, ["degen"])
     assert env["PAPER_LEGACY_START_USDC"] == "10000" and env["PAPER_START_USDC"] == "300"
+
+
+def test_subagents_bind_loopback_even_when_global_dashboard_host_is_wildcard():
+    base = {"DASHBOARD_HOST": "0.0.0.0", "AGENT_DCA_DASHBOARD_HOST": "127.0.0.2"}
+    assert run.build_env("coordinator", base, ["coordinator", "perp", "dca"])["DASHBOARD_HOST"] == "0.0.0.0"
+    assert run.build_env("perp", base, ["coordinator", "perp", "dca"])["DASHBOARD_HOST"] == "127.0.0.1"
+    assert run.build_env("yield", base, ["coordinator", "yield"])["DASHBOARD_HOST"] == "127.0.0.1"
+    assert run.build_env("lp", base, ["coordinator", "lp"])["DASHBOARD_HOST"] == "127.0.0.1"
+    assert run.build_env("degen", base, ["coordinator", "degen"])["DASHBOARD_HOST"] == "127.0.0.1"
+    # Per-agent override still works if explicitly requested
+    assert run.build_env("dca", base, ["coordinator", "dca"])["DASHBOARD_HOST"] == "127.0.0.2"

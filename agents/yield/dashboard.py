@@ -25,6 +25,7 @@ import config  # noqa: E402
 import dashboard_auth  # noqa: E402
 import db_utils  # noqa: E402
 
+HOST = os.getenv("DASHBOARD_HOST", "127.0.0.1")
 PORT = int(os.getenv("DASHBOARD_PORT", os.getenv("PORT", "3000")))
 RUN_TOKEN = os.getenv("DASHBOARD_RUN_TOKEN", "")
 # Sotto MIN_ETH_RESERVE il bot non opera; sotto GAS_WARN_ETH la dashboard e
@@ -515,9 +516,9 @@ class Handler(BaseHTTPRequestHandler):
             return
 
 
-def run_dashboard(port: int = PORT):
-    server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
-    print(f"🌐 Dashboard attiva su http://0.0.0.0:{port}")
+def run_dashboard(port: int = PORT, host: str = HOST):
+    server = ThreadingHTTPServer((host, port), Handler)
+    print(f"🌐 Dashboard attiva su http://{host}:{port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

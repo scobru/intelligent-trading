@@ -11,6 +11,8 @@ import socket
 import sys
 from functools import lru_cache
 import threading
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 from typing import Any, Dict
@@ -599,7 +601,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
               <span>Gas ETH: <strong>${gasEth.toFixed(4)}</strong>${gasUsdStr}</span>
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px; gap: 6px;">
-              ${(a.url || a.port) ? `<a href="${a.url || `http://${window.publicHost || location.hostname}:${a.port}`}" target="_blank" rel="noopener" style="border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 3px 8px; font-size: 11px; text-decoration: none;">Apri Dashboard ↗</a>` : '<span></span>'}
+              ${(a.url || a.port) ? `<a href="${a.url || `/agent/${encodeURIComponent(aid)}/`}" target="_blank" rel="noopener" style="border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 3px 8px; font-size: 11px; text-decoration: none;">Apri Dashboard ↗</a>` : '<span></span>'}
               <div style="display: flex; gap: 6px;">
                 <button onclick="releaseAgentFunds('${aid}')" title="Svincola liquidità USDC (vende token o chiude posizioni)" style="background: rgba(14, 165, 233, 0.15); border: 1px solid rgba(14, 165, 233, 0.4); border-radius: 6px; color: var(--primary); padding: 3px 8px; font-size: 11px; cursor: pointer; font-weight: 500;">💸 Libera USDC</button>
                 ${pauseBtn}
@@ -957,6 +959,49 @@ def _public_host(request_host: str) -> str:
     except OSError:
         return request_host
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_PROXY_OPENER = urllib.request.build_opener(_NoRedirect)
+_MAX_PROXY_BODY = 200_000
+
+
+def _rewrite_proxied_html(aid: str, body: bytes) -> bytes:
+    """Rewrites static asset links and shims window.fetch so sub-agent pages served
+    under /agent/<aid>/ keep working on the coordinator's single HTTPS port."""
+    prefix = f"/agent/{aid}"
+    html = body.decode("utf-8", "replace")
+    html = html.replace('href="/static/', f'href="{prefix}/static/')
+    html = html.replace('src="/static/', f'src="{prefix}/static/')
+    html = html.replace('href="/favicon.ico"', f'href="{prefix}/favicon.ico"')
+    shim = (
+        f"<script>(function(){{var p={json.dumps(prefix)};var f=window.fetch;"
+        "window.fetch=function(u,o){if(typeof u==='string'&&(u.startsWith('/api/')||u.startsWith('/static/')))"
+        "u=p+u;return f.call(this,u,o);};})();</script>"
+    )
+    if "<head>" in html:
+        html = html.replace("<head>", "<head>" + shim, 1)
+    else:
+        html = shim + html
+    return html.encode("utf-8")
+
+
+def _parse_agent_proxy_path(path: str):
+    """Returns (agent_id, subpath, needs_slash_redirect) or None if not an /agent/ route."""
+    if not path.startswith("/agent/"):
+        return None
+    rest = path[len("/agent/"):]
+    aid, sep, tail = rest.partition("/")
+    if not aid:
+        return None
+    if not sep:
+        return aid, "/", True
+    subpath = "/" + tail
+    return aid, subpath, False
+
+
 class SafeThreadingHTTPServer(ThreadingHTTPServer):
     def handle_error(self, request, client_address):
         exc_type, exc_value, _ = sys.exc_info()
@@ -989,11 +1034,91 @@ class MasterDashboardHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
 
+    def _proxy_agent(self, method: str, path: str, query: str) -> bool:
+        """Proxies /agent/<id>/... to the local loopback sub-agent dashboard.
+        Strict allowlist on config.AGENTS (zero SSRF surface); auth is enforced by caller."""
+        parsed_proxy = _parse_agent_proxy_path(path)
+        if not parsed_proxy:
+            return False
+        aid, subpath, needs_slash = parsed_proxy
+        agent_cfg = config.AGENTS.get(aid)
+        if not agent_cfg or not agent_cfg.get("url"):
+            self._json(404, {"error": "unknown_agent", "message": f"Agente sconosciuto: {aid}"})
+            return True
+        if method == "GET" and needs_slash:
+            loc = f"/agent/{aid}/" + (f"?{query}" if query else "")
+            self.send_response(302)
+            self.send_header("Location", loc)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return True
+        if ".." in subpath.split("/"):
+            self._json(400, {"error": "bad_path", "message": "Percorso non valido"})
+            return True
+
+        target = agent_cfg["url"].rstrip("/") + subpath + (f"?{query}" if query else "")
+        fwd_headers: Dict[str, str] = {}
+        if method == "GET":
+            internal = os.getenv("DASHBOARD_INTERNAL_TOKEN", "")
+            if internal:
+                fwd_headers["X-Internal-Token"] = internal
+        for hdr in ("X-Run-Token", "X-Admin-Token", "Authorization", "Content-Type"):
+            val = self.headers.get(hdr)
+            if val:
+                fwd_headers[hdr] = val
+
+        req_body = None
+        if method == "POST":
+            try:
+                clen = int(self.headers.get("Content-Length", 0))
+            except ValueError:
+                clen = 0
+            if clen < 0 or clen > _MAX_PROXY_BODY:
+                self._json(413, {"error": "payload_too_large"})
+                return True
+            req_body = self.rfile.read(clen) if clen > 0 else b""
+
+        req = urllib.request.Request(target, data=req_body, headers=fwd_headers, method=method)
+        try:
+            with _PROXY_OPENER.open(req, timeout=15) as resp:
+                status = resp.status
+                ctype = resp.headers.get("Content-Type", "application/octet-stream")
+                cache_ctrl = resp.headers.get("Cache-Control")
+                body = resp.read()
+        except urllib.error.HTTPError as err:
+            status = err.code
+            ctype = err.headers.get("Content-Type", "application/json") if err.headers else "application/json"
+            cache_ctrl = err.headers.get("Cache-Control") if err.headers else None
+            body = err.read()
+        except (urllib.error.URLError, OSError) as exc:
+            logger.warning("Proxy verso agente %s (%s) fallito: %s", aid, target, exc)
+            self._json(502, {"error": "agent_unreachable", "message": f"Agente {aid} non raggiungibile"})
+            return True
+
+        ctype_lower = ctype.lower()
+        if method == "GET" and status == 200:
+            if "text/html" in ctype_lower:
+                body = _rewrite_proxied_html(aid, body)
+            elif "manifest+json" in ctype_lower:
+                body = body.decode("utf-8", "replace").replace('"/static/', f'"/agent/{aid}/static/').encode("utf-8")
+
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        if cache_ctrl:
+            self.send_header("Cache-Control", cache_ctrl)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        return True
+
     def _do_GET_internal(self):
         if dashboard_auth.deny_read(self, config.DASHBOARD_RUN_TOKEN):
             return
         parsed = urlparse(self.path)
         path = parsed.path
+
+        if self._proxy_agent("GET", path, parsed.query):
+            return
 
         if path in ("/", "/index.html"):
             body = HTML_TEMPLATE.encode("utf-8")
@@ -1114,6 +1239,9 @@ class MasterDashboardHandler(BaseHTTPRequestHandler):
             msg = ("Token mancante o errato" if config.DASHBOARD_RUN_TOKEN
                    else "Comandi disattivati: imposta DASHBOARD_RUN_TOKEN")
             self._json(403, {"error": "unauthorized", "message": msg})
+            return
+
+        if self._proxy_agent("POST", path, parsed.query):
             return
 
         if path in ("/api/chat", "/api/strategy/apply"):

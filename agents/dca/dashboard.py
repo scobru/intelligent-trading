@@ -32,6 +32,7 @@ from dca_manager import DcaManager
 
 logger = logging.getLogger("dashboard")
 
+HOST = os.getenv("DASHBOARD_HOST", "127.0.0.1")
 PORT = int(os.getenv("DASHBOARD_PORT", os.getenv("PORT", "3000")))
 RUN_TOKEN = os.getenv("DASHBOARD_RUN_TOKEN", "")
 _run_lock = threading.Lock()
@@ -859,8 +860,8 @@ def run_dashboard():
         except Exception as exc:
             logger.debug("Impossibile salvare snapshot iniziale DCA: %s", exc)
 
-    server = QuietThreadingHTTPServer(("0.0.0.0", PORT), DashboardHandler)
-    print(f"🚀 Dashboard DCA attiva su http://localhost:{PORT}")
+    server = QuietThreadingHTTPServer((HOST, PORT), DashboardHandler)
+    print(f"🚀 Dashboard DCA attiva su http://{HOST}:{PORT}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

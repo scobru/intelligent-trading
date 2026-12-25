@@ -100,8 +100,10 @@ docker compose up -d --build
   each strategy keeps its own wallet. Sub-agents never see other agents' keys.
 - Each strategy still runs its own `start.sh` as a separate process: one crash
   does not stop the others, and `run.py` restarts it after 30s.
-- Ports: coordinator 3000 (exposed), perp 3001, yield 3002,
-  lp 3004, dca 3005, degen 3006 (internal, the coordinator reads them).
+- Ports: only the coordinator (`3000`) is exposed. Sub-agent dashboards (`perp` 3001,
+  `yield` 3002, `lp` 3004, `dca` 3005, `degen` 3006) bind `127.0.0.1` inside the container
+  so nothing outside the container can reach them directly; the coordinator reads them on
+  localhost and reverse-proxies their UIs at `/agent/<id>/` behind the same HTTPS origin.
 - State lives in the `/data/<id>` volume. On CapRover add a persistent
   directory with path `/data` (App Configs → Persistent Directories), otherwise
   every redeploy wipes positions, paper books and history.
@@ -123,11 +125,9 @@ docker compose up -d --build
   `DASHBOARD_RUN_TOKEN` and an AI key.
 - The coordinator shows and allocates capital only across the strategies in
   `STRATEGIES`. Each card has an "Apri Dashboard" button that opens
-  `http://<VPS IP>:<agent port>`: the IP is the coordinator domain resolved via
-  DNS (a domain can't be reused, `.dev` forces https on every port), or
-  `PUBLIC_HOST` if set (needed behind a CDN proxy such as Cloudflare). Publish those
-  ports (docker-compose `ports`, or CapRover App Configs → Port Mapping, e.g.
-  3001→3001 … 3006→3006). Set `AGENT_<ID>_PUBLIC_URL` to use another address.
+  `/agent/<id>/` on the coordinator's own HTTPS origin (proxied internally to the
+  loopback-only strategy dashboard — no extra ports `3001–3006` need to be published).
+  Set `AGENT_<ID>_PUBLIC_URL` only if an agent runs on a separate host.
 - At startup `run.py` warns, once per strategy, about a missing wallet or
   AI key (`OPENROUTER_API_KEY` or `GEMINI_API_KEY`).
 - AI providers: set `OPENROUTER_API_KEY`, `GEMINI_API_KEY` or both. With both, every
