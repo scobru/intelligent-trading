@@ -6,6 +6,7 @@ Supporta fallback su file locali (SQLite/JSON) se un agent HTTP e' momentaneamen
 
 import json
 import logging
+import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -27,9 +28,11 @@ class AgentClient:
     def __init__(self):
         self.agents_config = config.AGENTS
         self.run_token = config.AGENT_RUN_TOKEN
-        self.http_user = getattr(config, "AGENT_HTTP_USER", "scobru")
-        self.http_pass = getattr(config, "AGENT_HTTP_PASS", self.run_token or "francos88")
-        self.auth = (self.http_user, self.http_pass) if (self.http_user and self.http_pass) else None
+        self.auth = ((config.AGENT_HTTP_USER, config.AGENT_HTTP_PASS)
+                     if config.AGENT_HTTP_USER and config.AGENT_HTTP_PASS else None)
+        # Le dashboard degli agenti rispondono solo a chi si identifica: quello interno arriva da run.py
+        self.read_headers = {k: v for k, v in (("X-Run-Token", self.run_token),
+                                               ("X-Internal-Token", os.getenv("DASHBOARD_INTERNAL_TOKEN", ""))) if v}
 
     def get_agent_status(self, agent_id: str) -> Dict[str, Any]:
         """Interroga un singolo agente via HTTP /api/status con fallback locale."""
@@ -62,7 +65,7 @@ class AgentClient:
         }
 
         try:
-            resp = requests.get(url, auth=self.auth, timeout=TIMEOUT_SECONDS)
+            resp = requests.get(url, headers=self.read_headers, auth=self.auth, timeout=TIMEOUT_SECONDS)
             if resp.status_code == 200:
                 raw = resp.json()
                 res_data["online"] = True
@@ -70,15 +73,7 @@ class AgentClient:
                 res_data["status"] = "online"
                 self._extract_metrics(res_data, raw, agent_id)
                 return res_data
-            elif resp.status_code == 401 and not self.auth and self.run_token:
-                resp = requests.get(url, auth=("scobru", self.run_token), timeout=TIMEOUT_SECONDS)
-                if resp.status_code == 200:
-                    raw = resp.json()
-                    res_data["online"] = True
-                    res_data["raw"] = raw
-                    res_data["status"] = "online"
-                    self._extract_metrics(res_data, raw, agent_id)
-                    return res_data
+            logger.warning("Agente %s: /api/status risponde %s", agent_id, resp.status_code)
         except Exception as exc:
             logger.debug("Agente %s non raggiungibile via HTTP (%s). Tento fallback locale.", agent_id, exc)
 

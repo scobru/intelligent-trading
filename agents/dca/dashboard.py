@@ -603,6 +603,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if dashboard_auth.deny_read(self, RUN_TOKEN):
+            return
         parsed = urlparse(self.path)
         path = parsed.path
 
@@ -713,6 +715,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             logger.debug("Client disconnesso prima dell'invio JSON")
 
     def do_POST(self):
+        if dashboard_auth.handle_login(self, RUN_TOKEN):
+            return
         parsed = urlparse(self.path)
         path = parsed.path
 

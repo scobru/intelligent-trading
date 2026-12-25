@@ -825,6 +825,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if dashboard_auth.deny_read(self, RUN_TOKEN):
+            return
         parsed = urlparse(self.path)
         path = parsed.path
 
@@ -950,6 +952,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return dashboard_auth.is_run_token_valid(self.headers, RUN_TOKEN)
 
     def do_POST(self):
+        if dashboard_auth.handle_login(self, RUN_TOKEN):
+            return
         parsed = urlparse(self.path)
         path = parsed.path
 
