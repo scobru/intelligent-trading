@@ -185,6 +185,9 @@ REGIME_TARGET_WEIGHTS = {
 
 # --- AI Macro Strategist (OpenRouter + Gemini) ---
 LLM_PROVIDERS = llm_providers.get_providers("deepseek/deepseek-chat")
+# Modello locale (llama-server, vedi local-llm/): scrive solo la sintesi quando gli altri non rispondono.
+# Fuori da LLM_PROVIDERS di proposito: non deve decidere pesi ne' proporre modifiche in chat.
+LOCAL_LLM_URL = os.getenv("LOCAL_LLM_URL", "").strip().rstrip("/")
 DYNAMIC_PERFORMANCE_REBALANCE = _b("DYNAMIC_PERFORMANCE_REBALANCE", True)
 MAX_PERFORMANCE_WEIGHT_SHIFT = _f("MAX_PERFORMANCE_WEIGHT_SHIFT", 0.10)
 

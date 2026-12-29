@@ -134,6 +134,21 @@ docker compose up -d --build
   strategy asks Gemini first and switches to OpenRouter when it does not answer within
   60 seconds or the answer is unusable. Models: `OPENROUTER_MODEL`, `GEMINI_MODEL` (default
   `gemini-3.8-flash`).
+- Optional local model (LFM3-1.7B, CPU, about 1.5 GB of RAM): when Gemini and OpenRouter
+  both fail, it writes the coordinator's market summary and nothing else. Capital shares,
+  trades and the strategy chat never use it. Setup on CapRover:
+  1. Create an app named `lfm3` and select "Do not expose as web app".
+  2. In its Service Update Override cap the memory, so it cannot starve the bots:
+     ```yaml
+     TaskTemplate:
+       Resources:
+         Limits:
+           MemoryBytes: 1932735283
+     ```
+  3. In Deployment paste [`local-llm/captain-definition`](local-llm/captain-definition) and
+     deploy (the build downloads 1.1 GB).
+  4. On the bots' app set `LOCAL_LLM_URL=http://srv-captain--lfm3:8080/v1`. To turn it off,
+     remove the variable.
 - The coordinator dashboard starts at once; its first cycle waits
   `COORDINATOR_START_DELAY` seconds (default 180) for the strategies. It also
   skips auto-rebalancing while any strategy is offline: an agent that has not

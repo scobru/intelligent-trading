@@ -76,3 +76,31 @@ def test_http_error_is_logged_with_its_details(monkeypatch, caplog):
     s, _ = strategist(monkeypatch, [GEMINI, OPENROUTER], [refused, reply(content=G)])
     assert s._call_llm("x") == (GOOD, OPENROUTER)
     assert "HTTP 429" in caplog.text and "PerDay" in caplog.text
+
+
+def test_local_model_only_writes_the_briefing(monkeypatch):
+    # GOOD names dca/perp and has a rationale: from the local model none of that may count
+    monkeypatch.setattr("ai_strategist.config.LOCAL_LLM_URL", "http://lfm3:8080/v1")
+    down = [TimeoutError()] * 2
+    rules = strategist(monkeypatch, [GEMINI], down + [TimeoutError()])[0].analyze_and_optimize({"regime": "BALANCED"}, {})
+    s, post = strategist(monkeypatch, [GEMINI], down + [reply(content="Mercato in panico, portafoglio in calo.")])
+    result = s.analyze_and_optimize({"regime": "BALANCED"}, {})
+    assert post.call_args.args[0] == "http://lfm3:8080/v1/chat/completions"
+    assert result["market_briefing"] == "Mercato in panico, portafoglio in calo."
+    assert (rules["source"], result["source"]) == ("deterministic", "local_ai")
+    for key in ("best_strategy", "worst_strategy", "rationale", "suggested_actions", "dynamic_weights"):
+        assert result[key] == rules[key]
+
+
+def test_local_model_is_not_asked_when_the_cloud_answers(monkeypatch):
+    monkeypatch.setattr("ai_strategist.config.LOCAL_LLM_URL", "http://lfm3:8080/v1")
+    s, post = strategist(monkeypatch, [GEMINI], [reply(content=G)])
+    assert s.analyze_and_optimize({"regime": "BALANCED"}, {})["source"] == "gemini_ai"
+    assert post.call_count == 1
+
+
+@pytest.mark.parametrize("text", ["", "ok", "<think>Il mercato sembra debole e"])
+def test_unusable_local_text_falls_back_to_the_rules(monkeypatch, text):
+    monkeypatch.setattr("ai_strategist.config.LOCAL_LLM_URL", "http://lfm3:8080/v1")
+    s, _ = strategist(monkeypatch, [], [reply(content=text)])
+    assert s.analyze_and_optimize({"regime": "BALANCED"}, {})["source"] == "deterministic"

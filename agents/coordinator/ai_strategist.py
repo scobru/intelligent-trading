@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 TIMEOUT_SECONDS = 12.0
 MAX_ATTEMPTS = 2  # per provider
+LOCAL_TIMEOUT_SECONDS = 90.0  # CPU della VPS: lento, ma il ciclo non deve aspettare oltre
 RETRY_BUDGET_SECONDS = 60.0  # il timeout vale per singola lettura: una risposta lenta puo' durare minuti
 
 
@@ -262,6 +263,34 @@ class AiStrategist:
         logger.warning("Nessuna risposta AI utilizzabile: uso fallback quantitativo.")
         return None
 
+    def _local_briefing(self, prompt: str) -> Optional[str]:
+        """Sintesi in testo semplice dal modello locale, None se non configurato o inutilizzabile."""
+        if not config.LOCAL_LLM_URL:
+            return None
+        try:
+            resp = requests.post(
+                f"{config.LOCAL_LLM_URL}/chat/completions",
+                json={
+                    "messages": [
+                        {"role": "system", "content": (
+                            "Riassumi in italiano, in due frasi e massimo 250 caratteri, il mercato e il portafoglio "
+                            "descritti nei dati. Usa solo i dati ricevuti. Non dare consigli e non proporre operazioni.")},
+                        {"role": "user", "content": prompt},
+                    ],
+                    "max_tokens": 200, "temperature": 0.1, "top_k": 50, "repeat_penalty": 1.1,
+                },
+                timeout=LOCAL_TIMEOUT_SECONDS,
+            )
+            resp.raise_for_status()
+            text = str(resp.json()["choices"][0]["message"].get("content") or "")
+            text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+            if not _is_real_text(text) or "<think>" in text:
+                raise ValueError(f"testo inutilizzabile: {text[:150]!r}")
+            return text[:400]
+        except Exception as exc:
+            logger.warning("Modello locale non riuscito: %s", exc)
+            return None
+
     def analyze_and_optimize(
         self,
         regime_data: Dict[str, Any],
@@ -311,7 +340,9 @@ class AiStrategist:
             ]
         }
 
-        answer = self._call_llm(json.dumps(prompt_data, indent=2))
+        prompt = json.dumps(prompt_data, indent=2)
+        answer = self._call_llm(prompt)
+        local_briefing = None if answer else self._local_briefing(prompt)
 
         # 3. Composizione del report finale
         if answer:
@@ -342,6 +373,9 @@ class AiStrategist:
                 f"Aumenta liquidità allocata verso {best_strat.upper()}"
             ]
             ai_engine = "Deterministic Quantitative Engine (Rules & Performance)"
+            if local_briefing:  # solo testo: strategie, pesi e azioni restano quelli delle regole
+                briefing = local_briefing
+                ai_engine = "Regole fisse, sintesi del modello locale"
 
         # 4. Calcolo Pesi Target Dinamici (Dynamic Weights)
         # Prende i pesi base del regime corrente e sposta una quota da worst_strat a best_strat
@@ -358,7 +392,7 @@ class AiStrategist:
 
         result = {
             "timestamp": time.time(),
-            "source": f"{provider.name.lower()}_ai" if answer else "deterministic",
+            "source": f"{provider.name.lower()}_ai" if answer else "local_ai" if local_briefing else "deterministic",
             "ai_engine": ai_engine,
             "market_briefing": briefing,
             "reasoning": f"{briefing} {rationale}".strip(),
