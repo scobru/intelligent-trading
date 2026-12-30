@@ -47,7 +47,10 @@ risk-adjusted interest.
 
    Only recognized pools are **executable**; the others stay in the dashboard
    for monitoring and the model cannot pick them. DefiLlama identifies pools by
-   UUID, so contract addresses are read once a day from its `poolsOld` list.
+   UUID only, so Morpho vault addresses are read once a day from Morpho's public
+   API and matched by symbol and asset; when several vaults share a symbol, the
+   one whose on-chain assets match the pool's TVL wins, or none if in doubt.
+   Fluid, Compound and Moonwell use the fixed USDC markets in `config.py`.
 
 4. **Portfolio** — balances are read on-chain (aTokens, vault shares, Comet
    balance, cTokens). Entry price, APY and TVL at entry live in

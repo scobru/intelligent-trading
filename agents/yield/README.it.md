@@ -53,8 +53,11 @@ prezzo, si massimizza l'interesse aggiustato per il rischio.
 
    Solo i pool riconosciuti sono **eseguibili**; gli altri restano in
    dashboard come monitoraggio e il modello non può sceglierli. DefiLlama usa
-   un UUID per ogni pool: gli indirizzi dei contratti si leggono una volta al
-   giorno dal suo elenco `poolsOld`.
+   solo un UUID per ogni pool: gli indirizzi dei vault Morpho si leggono una
+   volta al giorno dall'API pubblica di Morpho e si abbinano per simbolo e
+   asset; fra vault omonimi vince quello il cui totale on-chain corrisponde al
+   TVL del pool, nel dubbio nessuno. Fluid, Compound e Moonwell usano i mercati
+   USDC fissi in `config.py`.
 
 4. **Portafoglio** — saldi letti on-chain (aToken, share del vault,
    saldo Comet, cToken). Prezzo di ingresso, APY e TVL all'ingresso vivono in
