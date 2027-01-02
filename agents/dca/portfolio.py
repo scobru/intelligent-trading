@@ -67,6 +67,14 @@ class PortfolioTracker:
         self.state["total_dca_spent_usd"] = float(self.state.get("total_dca_spent_usd", 0.0)) + float(spent_usd)
         self.save()
 
+    def record_dump_buy(self, symbol: str, spent_usd: float):
+        """Acquisto extra su un calo: non sposta la scadenza del DCA regolare."""
+        self.load()
+        self.state.setdefault("last_dump_buys", {})[symbol] = time.time()
+        self.state["dca_count"] = int(self.state.get("dca_count", 0)) + 1
+        self.state["total_dca_spent_usd"] = float(self.state.get("total_dca_spent_usd", 0.0)) + float(spent_usd)
+        self.save()
+
     def record_rebalance(self):
         self.load()
         self.state["last_rebalance_time"] = time.time()

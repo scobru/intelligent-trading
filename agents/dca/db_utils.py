@@ -103,6 +103,24 @@ def fetch_latest_status() -> Optional[Dict[str, Any]]:
     return None
 
 
+def get_price_peaks(hours: float) -> Dict[str, float]:
+    """Prezzo massimo di ogni token negli snapshot delle ultime `hours` ore."""
+    peaks: Dict[str, float] = {}
+    try:
+        init_db()
+        with _connect() as conn:
+            rows = conn.execute(
+                "SELECT raw_json FROM snapshots WHERE raw_json IS NOT NULL AND created_at >= ?",
+                (time.time() - hours * 3600.0,),
+            ).fetchall()
+        for row in rows:
+            for sym, price in (json.loads(row["raw_json"]).get("prices") or {}).items():
+                peaks[sym] = max(peaks.get(sym, 0.0), float(price or 0.0))
+    except Exception as exc:
+        logger.warning("Massimi dei prezzi non leggibili: %s", exc)
+    return peaks
+
+
 def log_operation(action: Dict[str, Any], result: Dict[str, Any]):
     try:
         init_db()

@@ -19,6 +19,7 @@ Parte della suite di trading agent modulari per Base (`intelligent-trading-agent
    - **Neutral ($46-55$)**: Acquisto standard a **$1.00\times$**.
    - **Greed ($56-75$)**: Riduzione a **$0.75\times$**.
    - **Extreme Greed ($\ge 76$)**: Riduzione a **$0.50\times$** (cautela nei top di mercato).
+   - **Acquisti sui forti cali**: oltre agli acquisti regolari, compra un token sceso di almeno `DCA_DUMP_THRESHOLD_PCT` (default 10%, `0` = disattivato) dal massimo delle ultime `DCA_DUMP_WINDOW_HOURS` (default 24), una volta per token per finestra. Importo: la quota del token in un acquisto regolare, almeno `MIN_REBALANCE_USD`. Controllo a ogni ciclo, senza AI.
 
 2. **Ribilanciamento Multi-Asset con Soglia di Scostamento (Drift)**:
    - Configurazione pesi flessibile via variabile d'ambiente (es. `TARGET_WEIGHTS=WETH:0.50,CBBTC:0.30,USDC:0.20`).

@@ -101,6 +101,12 @@ def run_cycle():
         except Exception as exc:
             logger.warning("Ricalibrazione pesi AI non riuscita: %s", exc)
 
+    # 1c. Forti cali: acquisto extra, in aggiunta al DCA regolare e senza passare dall'AI
+    dump = manager.buy_dumps(status)
+    if dump:
+        print(f"📉 {dump['reason']} - esito: {dump['status'].upper()}")
+        status = manager.get_status()
+
     total_usd = status["total_value_usd"]
     fng = status["sentiment"]
 

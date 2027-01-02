@@ -146,6 +146,10 @@ MAX_ASSET_WEIGHT = _f("MAX_ASSET_WEIGHT", 0.45)
 DCA_ENABLED = _b("DCA_ENABLED", True)
 DCA_BASE_AMOUNT_USD = _f("DCA_BASE_AMOUNT_USD", 50.0)         # Importo base di acquisto per ciclo DCA
 DCA_INTERVAL_HOURS = _f("DCA_INTERVAL_HOURS", 24.0)          # Intervallo minimo fra acquisti DCA regolari
+# Acquisto extra sui forti cali, fuori dall'intervallo regolare: scatta se un token perde almeno
+# questa percentuale dal suo massimo nella finestra, una volta per token per finestra. 0 = disattivato
+DCA_DUMP_THRESHOLD_PCT = _f("DCA_DUMP_THRESHOLD_PCT", 10.0)
+DCA_DUMP_WINDOW_HOURS = _f("DCA_DUMP_WINDOW_HOURS", 24.0)
 FEAR_GREED_ENABLED = _b("FEAR_GREED_ENABLED", True)
 FEAR_GREED_API_URL = "https://api.alternative.me/fng/?limit=1"
 
