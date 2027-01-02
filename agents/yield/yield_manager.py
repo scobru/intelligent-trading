@@ -123,6 +123,10 @@ class YieldManager:
         """Riconosce on-chain il contratto di ogni pool: solo quelli diventano eseguibili."""
         prices = self.prices()
         for pool in universe:
+            held = self.store.get(pool["pool_id"])
+            if held and not pool.get("is_loop") and held["adapter"].get("address"):
+                # il contratto di una posizione aperta e' quello del deposito, non si ricalcola
+                pool["addresses"] = [held["adapter"]["address"].lower()]
             adapter, reason = protocols.resolve(self.client, pool, prices)
             if isinstance(adapter, protocols.AaveV3LoopAdapter):
                 reason = self._refresh_loop_pool(pool, adapter)
@@ -132,6 +136,8 @@ class YieldManager:
                 self.adapters[pool["pool_id"]] = adapter
                 pool["adapter"] = adapter.kind
                 pool["contract"] = adapter.address
+                if len(pool.get("addresses") or []) > 1:
+                    pool["addresses"] = [adapter.address.lower()]
                 onchain = adapter.onchain_apy()
                 if onchain is not None:
                     pool["onchain_apy"] = round(onchain, 4)

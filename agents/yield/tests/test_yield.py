@@ -331,37 +331,82 @@ class ResolveTest(unittest.TestCase):
 
 
 class PoolAddressTest(unittest.TestCase):
-    """DefiLlama identifica i pool con un UUID: l'indirizzo arriva da poolsOld."""
+    """DefiLlama identifica i pool con un UUID: gli indirizzi dei vault arrivano da Morpho."""
 
-    UUID = "ba68527f-8ec2-4c55-827a-8f4673ae047c"
-    VAULT = "0xbeef0e0834849aCC03f0089F01f4F1Eeb06873C9"
+    V1 = "0xeE8F4eC5672F09119b96Ab6fB59C27E1b7e44b61"
+    V2 = "0x050cE30b927Da55177A4914EC73480238BAD56f0"
 
     def setUp(self):
         saved = dict(yield_scanner._address_map)
         self.addCleanup(lambda: yield_scanner._address_map.update(saved))
         yield_scanner._address_map.update({"next": 0.0, "data": {}})
 
-    def _fetch(self, old):
+    def _addresses(self, v1, v2, **pool):
+        self.calls = []
+
         def get_json(url, **kwargs):
             self.calls.append(url)
-            if url == config.DEFILLAMA_POOLS_OLD_URL:
-                return old
-            return {"data": [llama_pool(pool=self.UUID, project="morpho-blue")]}
-        self.calls = []
+            if url in config.MORPHO_VAULTS_URLS:
+                vaults = (v1, v2)[config.MORPHO_VAULTS_URLS.index(url)]
+                return None if vaults is None else {"data": [
+                    {"symbol": s, "asset_address": USDC, "vault_address": a} for s, a in vaults]}
+            return {"data": [llama_pool(**{"project": "morpho-blue", "symbol": "GTUSDCP", **pool})]}
         with patch.object(yield_scanner.http_client, "get_json", get_json):
             yield_scanner.fetch_base_pools()
-            return yield_scanner.fetch_base_pools()
+            pools = yield_scanner.fetch_base_pools()
+        return yield_scanner.normalize(pools[0], "approved")["addresses"]
 
-    def test_address_comes_from_old_id_and_is_downloaded_once(self):
-        pools = self._fetch({"data": [{"chain": "Base", "pool": self.UUID,
-                                       "pool_old": f"morpho-vault-v2-{self.VAULT}-base"}]})
-        self.assertEqual(yield_scanner.normalize(pools[0], "approved")["addresses"], [self.VAULT.lower()])
-        self.assertEqual(self.calls.count(config.DEFILLAMA_POOLS_OLD_URL), 1)
+    def test_same_symbol_vaults_are_all_candidates_and_read_once(self):
+        found = self._addresses([("gtUSDCp", self.V1), ("other", USDC)], [("gtusdcp", self.V2)])
+        self.assertEqual(found, [self.V1.lower(), self.V2.lower()])
+        self.assertEqual(self.calls.count(config.MORPHO_VAULTS_URLS[0]), 1)
 
-    def test_missing_old_ids_keep_the_scan_alive(self):
-        pools = self._fetch(None)
-        self.assertEqual(yield_scanner.normalize(pools[0], "approved")["addresses"], [])
-        self.assertEqual(self.calls.count(config.DEFILLAMA_POOLS_OLD_URL), 1)
+    def test_one_missing_list_discards_both_and_keeps_the_scan_alive(self):
+        self.assertEqual(self._addresses([("gtUSDCp", self.V1)], None), [])
+        self.assertEqual(self.calls.count(config.MORPHO_VAULTS_URLS[1]), 1)
+
+    def test_fixed_usdc_market(self):
+        self.assertEqual(self._addresses(None, None, project="fluid-lending", symbol="USDC"),
+                         [config.USDC_MARKETS["fluid-lending"].lower()])
+        self.assertEqual(self._addresses(None, None, project="compound-v3", symbol="WETH",
+                                         underlyingTokens=[config.WETH]), [])
+
+    def _resolve(self, tvl, assets):
+        def vault(client, address, asset):
+            if assets[address] is None:
+                raise RuntimeError("rpc")
+            m = MagicMock(address=address)
+            m.total_assets_raw.return_value = int(assets[address] * 1e6)
+            return m
+        pool = {"project": "morpho-blue", "asset": "USDC", "asset_address": USDC,
+                "tvl_usd": tvl, "addresses": list(assets)}
+        with patch.object(protocols, "ERC4626Adapter", vault):
+            adapter, reason = protocols.resolve(None, pool, {"USDC": 1.0})
+        return adapter and adapter.address, reason
+
+    def test_same_symbol_is_settled_by_tvl(self):
+        # numeri reali del 30/12/2026
+        assets = {"v1": 262_840_764, "v2": 242_327_631}
+        self.assertEqual(self._resolve(262_761_905, assets), ("v1", ""))
+        self.assertEqual(self._resolve(242_253_976, assets), ("v2", ""))
+
+    def test_doubt_means_not_executable(self):
+        for tvl, assets in ((250e6, {"v1": 262e6, "v2": 242e6}),
+                            (250e6, {"v1": 250e6, "v2": None}),
+                            (250e6, {"v1": 1e6, "v2": 2e6})):
+            adapter, reason = self._resolve(tvl, assets)
+            self.assertIsNone(adapter)
+            self.assertTrue(reason)
+
+    def test_held_position_keeps_its_contract(self):
+        m = YieldManager.__new__(YieldManager)
+        m.client, m.adapters = None, {}
+        m.prices = lambda: {"USDC": 1.0}
+        m.store = MagicMock()
+        m.store.get.return_value = {"adapter": {"address": self.V1}}
+        with patch.object(protocols, "resolve", return_value=(None, "")) as resolve:
+            m.enrich_universe([{"pool_id": "p", "addresses": [self.V2.lower(), self.V1.lower()]}])
+        self.assertEqual(resolve.call_args[0][1]["addresses"], [self.V1.lower()])
 
 
 class MorphoV2WithdrawTest(unittest.TestCase):

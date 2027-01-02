@@ -16,7 +16,7 @@ Quattro famiglie coprono la gran parte del lending su Base:
 
 import logging
 import math
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from web3 import Web3
 
@@ -625,23 +625,50 @@ def _usd_price(asset_symbol: str, prices: Dict[str, float]) -> Optional[float]:
     return prices.get(asset_symbol)
 
 
+def _tvl_ratio(adapter: ERC4626Adapter, pool: Dict[str, Any], prices: Dict[str, float]) -> Optional[float]:
+    """totalAssets on-chain diviso il TVL dichiarato da DefiLlama; None se non confrontabili."""
+    price = _usd_price(pool.get("asset") or "", prices)
+    tvl = float(pool.get("tvl_usd") or 0)
+    if not price or tvl <= 0:
+        return None
+    decimals = config.KNOWN_ASSETS[pool["asset"]]["decimals"]
+    return adapter.total_assets_raw() / 10 ** decimals * price / tvl
+
+
 def _tvl_plausible(adapter: ERC4626Adapter, pool: Dict[str, Any], prices: Dict[str, float]) -> bool:
     """
     Controllo incrociato per i vault: il totalAssets on-chain deve essere
     dello stesso ordine di grandezza del TVL dichiarato da DefiLlama.
     Protegge da un id che punta al contratto sbagliato.
     """
-    price = _usd_price(pool.get("asset") or "", prices)
-    tvl = float(pool.get("tvl_usd") or 0)
-    if not price or tvl <= 0:
-        return True
-    decimals = config.KNOWN_ASSETS[pool["asset"]]["decimals"]
-    onchain_usd = adapter.total_assets_raw() / 10 ** decimals * price
-    if onchain_usd <= 0:
-        return False
-    ratio = onchain_usd / tvl
+    ratio = _tvl_ratio(adapter, pool, prices)
     # DefiLlama a volte conta il TVL al netto dei prestiti: tolleranza larga
-    return 0.2 <= ratio <= 5.0
+    return ratio is None or 0.2 <= ratio <= 5.0
+
+
+def _closest_vault(client: BaseClient, pool: Dict[str, Any], prices: Dict[str, float],
+                   addresses: List[str]) -> Tuple[Optional[Adapter], str]:
+    """
+    Fra vault omonimi (Morpho V1 e V2 hanno spesso lo stesso simbolo) sceglie
+    quello con il TVL del pool. Nel dubbio nessuno: meglio fermi che nel vault sbagliato.
+    """
+    ranked = []
+    for address in addresses:
+        try:
+            adapter = ERC4626Adapter(client, address, pool["asset_address"])
+            ratio = _tvl_ratio(adapter, pool, prices)
+        except Exception as exc:
+            return None, f"vault omonimo {address} non leggibile: {type(exc).__name__}"
+        if ratio is None:
+            return None, "vault omonimi non distinguibili senza prezzo o TVL"
+        if ratio > 0:
+            ranked.append((abs(math.log(ratio)), adapter))
+    ranked.sort(key=lambda r: r[0])
+    if not ranked or not _tvl_plausible(ranked[0][1], pool, prices):
+        return None, "totalAssets on-chain incoerente con il TVL di DefiLlama"
+    if len(ranked) > 1 and ranked[1][0] <= 2 * ranked[0][0]:
+        return None, "piu' vault omonimi con TVL simile"
+    return ranked[0][1], ""
 
 
 def resolve(client: BaseClient, pool: Dict[str, Any],
@@ -674,7 +701,9 @@ def resolve(client: BaseClient, pool: Dict[str, Any],
 
     candidates = pool.get("addresses") or []
     if not candidates:
-        return None, "nessun indirizzo di contratto nell'id del pool"
+        return None, "indirizzo del contratto sconosciuto"
+    if len(candidates) > 1:
+        return _closest_vault(client, pool, prices, candidates)
 
     errors = []
     for address in candidates:

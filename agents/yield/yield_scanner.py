@@ -52,9 +52,9 @@ def _asset_by_address() -> Dict[str, str]:
 
 
 def pool_addresses(pool: Dict[str, Any]) -> List[str]:
-    """Indirizzi candidati per il contratto del pool, estratti dagli id DefiLlama."""
+    """Indirizzi candidati per il contratto del pool."""
     seen: List[str] = []
-    for match in ADDRESS_RE.findall(f"{pool.get('pool') or ''} {pool.get('pool_old') or ''}"):
+    for match in ADDRESS_RE.findall(" ".join([str(pool.get("pool") or ""), *(pool.get("contracts") or [])])):
         if match.lower() not in seen:
             seen.append(match.lower())
     return seen
@@ -263,24 +263,43 @@ def build_loop_pools(base_pools: List[Dict[str, Any]]) -> Tuple[List[Dict[str, A
     return approved, rejected
 
 
-def _old_ids() -> Dict[str, str]:
-    """UUID del pool -> vecchio id DefiLlama, che contiene l'indirizzo del contratto."""
+def _morpho_vaults() -> Dict[Tuple[str, str], List[str]]:
+    """(simbolo, asset) -> indirizzi dei vault Morpho su Base che li usano."""
     now = time.time()
     if now >= _address_map["next"]:
-        # ~20 MB: niente cache_ttl, in memoria resta solo la mappa di Base
-        data = http_client.get_json(config.DEFILLAMA_POOLS_OLD_URL, timeout=config.HTTP_TIMEOUT)
-        pools = data.get("data") if isinstance(data, dict) else None
-        found = {
-            str(p.get("pool")): str(p.get("pool_old") or "")
-            for p in pools or [] if str(p.get("chain")) == config.CHAIN_NAME
-        }
+        found: Dict[Tuple[str, str], List[str]] = {}
+        for url in config.MORPHO_VAULTS_URLS:
+            # shortcut: una sola pagina (61 vault a dicembre 2026), seguire `cursor` oltre i 1000
+            data = http_client.get_json(url, params={"chain_ids": config.CHAIN_ID, "limit": 1000},
+                                        timeout=config.HTTP_TIMEOUT)
+            vaults = data.get("data") if isinstance(data, dict) else None
+            if not vaults:
+                # con un elenco solo un omonimo V1/V2 passerebbe per univoco
+                found = {}
+                break
+            for v in vaults:
+                key = (str(v.get("symbol")).upper(), str(v.get("asset_address")).lower())
+                found.setdefault(key, []).append(str(v.get("vault_address")))
         if found:
             _address_map["data"] = found
         else:
-            logger.warning("Indirizzi dei pool non disponibili da DefiLlama: "
+            logger.warning("Indirizzi dei vault non disponibili da Morpho: "
                            "restano eseguibili solo quelli gia' noti")
         _address_map["next"] = now + (ADDRESS_MAP_TTL if found else ADDRESS_MAP_RETRY)
     return _address_map["data"]
+
+
+def _contracts(pool: Dict[str, Any], vaults: Dict[Tuple[str, str], List[str]]) -> List[str]:
+    """Contratti possibili del pool. Se sono piu' d'uno sceglie protocols.resolve, dal TVL."""
+    underlying = [str(u).lower() for u in (pool.get("underlyingTokens") or []) if u]
+    if len(underlying) != 1:
+        return []
+    project = str(pool.get("project") or "").lower()
+    if project.startswith("morpho"):
+        return vaults.get((str(pool.get("symbol")).upper(), underlying[0]), [])
+    if underlying[0] == config.USDC.lower() and project in config.USDC_MARKETS:
+        return [config.USDC_MARKETS[project]]
+    return []
 
 
 def fetch_base_pools() -> List[Dict[str, Any]]:
@@ -290,9 +309,9 @@ def fetch_base_pools() -> List[Dict[str, Any]]:
     if not data or not isinstance(data, dict):
         raise RuntimeError("DefiLlama Yields non raggiungibile")
     pools = data.get("data") or []
-    old_ids = _old_ids()
+    vaults = _morpho_vaults()
     return [
-        dict(p, pool_old=old_ids.get(str(p.get("pool"))))
+        dict(p, contracts=_contracts(p, vaults))
         for p in pools if str(p.get("chain")) == config.CHAIN_NAME
     ]
 

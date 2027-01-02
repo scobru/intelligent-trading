@@ -177,8 +177,18 @@ POOL_WATCHLIST = _set("POOL_WATCHLIST")
 
 # ---------------------------------------------------------------- API esterne
 DEFILLAMA_POOLS_URL = "https://yields.llama.fi/pools"
-# /pools identifica i pool con un UUID: l'indirizzo del contratto sta solo qui, in pool_old
-DEFILLAMA_POOLS_OLD_URL = "https://yields.llama.fi/poolsOld"
+# /pools identifica i pool con un UUID, senza l'indirizzo del contratto (poolsOld
+# e' diventato a pagamento). I vault Morpho si leggono da Morpho, senza chiave...
+MORPHO_VAULTS_URLS = (
+    "https://api.morpho.org/v0/vaults-v1",
+    "https://api.morpho.org/v0/vaults-v2",
+)
+# ...gli altri protocolli hanno un solo mercato USDC, con indirizzo fisso.
+USDC_MARKETS = {
+    "fluid-lending": "0xf42f5795D9ac7e9D757dB633D693cD548Cfd9169",
+    "compound-v3": "0xb125E6687d4313864e53df431d5425969c15Eb2F",
+    "moonwell-lending": "0xEdc817A28E8B93B03976FBd4a3dDBc9f7D176c22",
+}
 DEFILLAMA_CHART_URL = "https://yields.llama.fi/chart/"
 HTTP_TIMEOUT = _i("HTTP_TIMEOUT", 30)
 
