@@ -145,6 +145,11 @@ class Coordinator:
         logger.info("🚀 AVVIO CICLO COORDINATORE MASTER (Base L2)")
         logger.info("==================================================================")
 
+        logger.info("Livello di rischio: %s (pausa di tutti i bot a -%.1f%% in 24h, spostamento AI max %.0f%%, "
+                    "Perp con capitale piccolo %.0f-%.0f%%)", config.RISK_LEVEL.upper(),
+                    config.MAX_PORTFOLIO_DRAWDOWN_24H_PCT, config.MAX_PERFORMANCE_WEIGHT_SHIFT * 100,
+                    config.SMALL_CAPITAL_PERP_MIN_WEIGHT * 100, config.SMALL_CAPITAL_PERP_MAX_WEIGHT * 100)
+
         # 1. Recupero telemetria dai 5 agenti subordinati
         logger.info("1/8 Interrogazione dei %d agenti...", len(config.AGENTS))
         agents_status = self._read_agents()

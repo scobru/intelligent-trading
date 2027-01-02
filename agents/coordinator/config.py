@@ -4,6 +4,7 @@ Legge variabili d'ambiente con fallback sicuri per rete Base, agenti subordinati
 matrici di allocazione per regime e parametri di rischio.
 """
 
+import logging
 import os
 from pathlib import Path
 from dotenv import load_dotenv
@@ -32,6 +33,24 @@ def _i(var_name: str, default: int) -> int:
         return int(os.getenv(var_name, str(default)))
     except (TypeError, ValueError):
         return default
+
+# --- Livello di Rischio Generale ---
+# Un solo interruttore: fornisce i default dei parametri qui sotto. "medium" e' il comportamento storico.
+# Una variabile specifica impostata nell'env (es. MAX_PORTFOLIO_DRAWDOWN_24H_PCT) vince sul livello.
+RISK_PROFILES = {
+    "low": {"speculative_factor": 0.5, "max_drawdown_24h_pct": 5.0, "max_weight_shift": 0.05,
+            "perp_min_weight": 0.10, "perp_max_weight": 0.20},
+    "medium": {"speculative_factor": 1.0, "max_drawdown_24h_pct": 8.0, "max_weight_shift": 0.10,
+               "perp_min_weight": 0.20, "perp_max_weight": 0.40},
+    "high": {"speculative_factor": 1.5, "max_drawdown_24h_pct": 12.0, "max_weight_shift": 0.15,
+             "perp_min_weight": 0.30, "perp_max_weight": 0.40},
+}
+RISK_LEVEL = os.getenv("COORDINATOR_RISK_LEVEL", "").strip().lower() or "medium"
+if RISK_LEVEL not in RISK_PROFILES:
+    logging.getLogger(__name__).warning(
+        "COORDINATOR_RISK_LEVEL=%r non valido (ammessi: low, medium, high): uso medium.", RISK_LEVEL)
+    RISK_LEVEL = "medium"
+_RISK = RISK_PROFILES[RISK_LEVEL]
 
 # --- Rete Base ---
 BASE_RPC_URL = os.getenv("BASE_RPC_URL", "https://mainnet.base.org")
@@ -183,10 +202,16 @@ REGIME_TARGET_WEIGHTS = {
     }
 }
 
+# Livello di rischio: piu' o meno peso ai bot speculativi, il resto si riproporziona a somma 1
+if _RISK["speculative_factor"] != 1.0:
+    for _regime, _w in REGIME_TARGET_WEIGHTS.items():
+        _tilted = {k: v * (_RISK["speculative_factor"] if k in ("degen", "perp") else 1.0) for k, v in _w.items()}
+        REGIME_TARGET_WEIGHTS[_regime] = {k: round(v / sum(_tilted.values()), 4) for k, v in _tilted.items()}
+
 # --- AI Macro Strategist (OpenRouter + Gemini) ---
 LLM_PROVIDERS = llm_providers.get_providers("deepseek/deepseek-chat")
 DYNAMIC_PERFORMANCE_REBALANCE = _b("DYNAMIC_PERFORMANCE_REBALANCE", True)
-MAX_PERFORMANCE_WEIGHT_SHIFT = _f("MAX_PERFORMANCE_WEIGHT_SHIFT", 0.10)
+MAX_PERFORMANCE_WEIGHT_SHIFT = _f("MAX_PERFORMANCE_WEIGHT_SHIFT", _RISK["max_weight_shift"])
 
 # --- Parametri Operativi del Coordinator ---
 INTERVAL_SECONDS = _i("COORDINATOR_INTERVAL_SECONDS", 900)  # Default 15 minuti
@@ -215,8 +240,8 @@ ENABLE_CAPITAL_PRUNING = _b("ENABLE_CAPITAL_PRUNING", True)
 # sotto SMALL_CAPITAL_THRESHOLD_USD gli si garantisce una quota minima per far lavorare il capitale.
 SMALL_CAPITAL_PERP_BOOST = _b("SMALL_CAPITAL_PERP_BOOST", True)
 SMALL_CAPITAL_THRESHOLD_USD = _f("SMALL_CAPITAL_THRESHOLD_USD", 300.0)
-SMALL_CAPITAL_PERP_MIN_WEIGHT = _f("SMALL_CAPITAL_PERP_MIN_WEIGHT", 0.20)
-SMALL_CAPITAL_PERP_MAX_WEIGHT = _f("SMALL_CAPITAL_PERP_MAX_WEIGHT", 0.40)  # Tetto di rischio sulla leva
+SMALL_CAPITAL_PERP_MIN_WEIGHT = _f("SMALL_CAPITAL_PERP_MIN_WEIGHT", _RISK["perp_min_weight"])
+SMALL_CAPITAL_PERP_MAX_WEIGHT = _f("SMALL_CAPITAL_PERP_MAX_WEIGHT", _RISK["perp_max_weight"])  # Tetto di rischio sulla leva
 ENABLE_IDLE_CAPITAL_SWEEP = _b("ENABLE_IDLE_CAPITAL_SWEEP", True)
 # Se True, i bot a target 0% con posizioni aperte vengono liquidati (POST /api/release_funds) e i fondi ridistribuiti
 ENABLE_ZERO_TARGET_LIQUIDATION = _b("ENABLE_ZERO_TARGET_LIQUIDATION", True)
@@ -229,7 +254,7 @@ REFUEL_AMOUNT_ETH = _f("REFUEL_AMOUNT_ETH", 0.003)
 MAX_GAS_PRICE_GWEI = _f("MAX_GAS_PRICE_GWEI", 0.1)
 
 # --- Gestione del Rischio Globale ---
-MAX_PORTFOLIO_DRAWDOWN_24H_PCT = _f("MAX_PORTFOLIO_DRAWDOWN_24H_PCT", 8.0)
+MAX_PORTFOLIO_DRAWDOWN_24H_PCT = _f("MAX_PORTFOLIO_DRAWDOWN_24H_PCT", _RISK["max_drawdown_24h_pct"])
 EMERGENCY_HALT_DEGEN_ON_PANIC = _b("EMERGENCY_HALT_DEGEN_ON_PANIC", True)
 
 # --- Master Dashboard ---

@@ -40,7 +40,15 @@ Classifica in tempo reale le condizioni macro del mercato crypto:
 ### 3. Gestione del Rischio e Circuit Breaker (`risk_engine.py`)
 * **Delta Netto Globale**: Calcola costantemente l'esposizione reale Long vs Short su Base:
   $$\text{Delta Netto} = \text{Spot}_{\text{DCA}} + \text{Spot}_{\text{Degen}} + 0.5 \cdot \text{Valore}_{\text{LP}} + \text{Long}_{\text{Perp}} - \text{Short}_{\text{Perp}}$$
-* **Circuit Breaker 24h**: Se il portafoglio aggregato subisce una perdita superiore alla soglia (`MAX_PORTFOLIO_DRAWDOWN_24H_PCT`, default 8%), congela immediatamente tutti i bot speculativi e attiva l'allerta rossa.
+* **Circuit Breaker 24h**: Se il portafoglio aggregato subisce una perdita superiore alla soglia (5%, 8% o 12% secondo il livello di rischio; `MAX_PORTFOLIO_DRAWDOWN_24H_PCT` la sostituisce), mette in pausa tutti i bot e attiva l'allerta rossa.
+* **Livello di rischio generale** (`COORDINATOR_RISK_LEVEL`): un solo valore regola il coordinator. Le variabili specifiche, se impostate, vincono sul livello; le quote scelte dalla chat non vengono modificate.
+
+| | `low` | `medium` (default) | `high` |
+|---|---|---|---|
+| Peso di Degen e Perp (poi riproporzionato a 100%) | x0.5 | x1 | x1.5 |
+| Pausa di tutti i bot, perdita 24h | 5% | 8% | 12% |
+| Spostamento massimo di quote deciso dall'AI | 5% | 10% | 15% |
+| Quota Perp con meno di $300 | 10-20% | 20-40% | 30-40% |
 
 ### 4. Gas Balancer Automatico (`gas_balancer.py`)
 * Monitora costantemente le riserve di ETH nativo di tutti i sub-wallets dei bot.
