@@ -123,6 +123,10 @@ docker compose up -d --build
   applies from the next cycle, without a redeploy, and stays until you ask to go back to
   automatic. Minimum capital and panic rules still apply to the shares you choose. It needs
   `DASHBOARD_RUN_TOKEN` and an AI key.
+- `COORDINATOR_RISK_LEVEL` (`low`, `medium`, `high`; default `medium`) sets how much risk the
+  coordinator takes: weight of Degen and Perp, 24h loss that pauses every bot (5/8/12%), size
+  of AI shifts. A specific variable such as `MAX_PORTFOLIO_DRAWDOWN_24H_PCT` overrides it, so
+  remove it from the deploy if you want the level to decide. Needs a restart.
 - The coordinator shows and allocates capital only across the strategies in
   `STRATEGIES`. Each card has an "Apri Dashboard" button that opens
   `/agent/<id>/` on the coordinator's own HTTPS origin (proxied internally to the

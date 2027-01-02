@@ -97,6 +97,8 @@ def build_context(agents: Dict[str, Dict[str, Any]], snapshot: Dict[str, Any]) -
         "prezzo_eth": regime.get("eth_price"),
         "cassa_usdc": treasury.get("usdc"),
         "quote_fra_bot_decise_da": "utente" if db_utils.get_manual_weights() else "regime di mercato + AI",
+        "livello_rischio": config.RISK_LEVEL,
+        "pausa_generale_se_perdita_24h_pct": config.MAX_PORTFOLIO_DRAWDOWN_24H_PCT,
         "trasferimenti_automatici_fra_bot": config.AUTO_REBALANCE,
         "bot": bots,
     }
