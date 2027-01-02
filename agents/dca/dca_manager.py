@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 import requests
 
 import config
+import db_utils
 import dca_agent
 from llm_providers import describe
 import sentiment
@@ -247,6 +248,85 @@ class DcaManager:
             ),
         }
 
+    # ------------------------------------------------------------ acquisti sui forti cali
+    def plan_dump(self, status: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Acquisto extra dei token crollati dal massimo della finestra, dal calo piu' forte."""
+        if not config.DCA_ENABLED or config.DCA_DUMP_THRESHOLD_PCT <= 0:
+            return None
+
+        window_sec = config.DCA_DUMP_WINDOW_HOURS * 3600.0
+        bought = self.tracker.state.get("last_dump_buys", {})
+        peaks = db_utils.get_price_peaks(config.DCA_DUMP_WINDOW_HOURS)
+        weights = {k: v for k, v in self.tracker.get_target_weights().items() if k != "USDC" and v > 0}
+
+        drops = {}
+        for sym in weights:
+            price, peak = float(status["prices"].get(sym) or 0.0), peaks.get(sym, 0.0)
+            if price <= 0 or peak <= 0 or time.time() - bought.get(sym, 0.0) < window_sec:
+                continue
+            drop = (1 - price / peak) * 100.0
+            if drop >= config.DCA_DUMP_THRESHOLD_PCT:
+                drops[sym] = drop
+
+        # F&G esce una volta al giorno: durante un crollo puo' segnare ancora Greed, quindi non riduce l'acquisto
+        multiplier = max(1.0, float((status.get("sentiment") or {}).get("dca_multiplier", 1.0)))
+        budget = float(status["balances"].get("USDC", 0.0)) - 1.0
+        purchases = []
+        for sym in sorted(drops, key=drops.get, reverse=True):
+            # La quota del token in un DCA regolare, alzata al minimo eseguibile
+            share = config.DCA_BASE_AMOUNT_USD * multiplier * weights[sym] / sum(weights.values())
+            amt_usd = round(min(max(share, config.MIN_REBALANCE_USD), budget), 2)
+            if amt_usd < config.MIN_REBALANCE_USD:
+                break
+            purchases.append({"asset": sym, "amount_usd": amt_usd})
+            budget -= amt_usd
+        if not purchases:
+            if drops:
+                logger.info("Forte calo di %s, ma USDC insufficienti per comprare", ", ".join(drops))
+            return None
+
+        return {
+            "operation": "dca",
+            "trigger": "dump",
+            "total_usd": round(sum(p["amount_usd"] for p in purchases), 2),
+            "purchases": purchases,
+            "reason": "Acquisto sul calo: " + ", ".join(
+                f"{p['asset']} -{drops[p['asset']]:.1f}% dal massimo {config.DCA_DUMP_WINDOW_HOURS:.0f}h "
+                f"(${p['amount_usd']:.2f})" for p in purchases
+            ),
+        }
+
+    def buy_dumps(self, status: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Regola fissa, senza AI, in aggiunta al DCA regolare. None se non c'e' nulla da comprare."""
+        plan = self.plan_dump(status)
+        if not plan:
+            return None
+        results = []
+        total_spent = 0.0
+        for p in plan["purchases"]:
+            sym, amt_usd = p["asset"], p["amount_usd"]
+            try:
+                res = self._buy(sym, amt_usd, status["prices"], plan["reason"])
+            except BaseChainError as exc:  # non eseguito (gas, revert): si ritenta al prossimo ciclo
+                res = {"status": "error", "reason": str(exc), "target": sym}
+            except Exception as exc:  # esito ignoto (es. ricevuta in timeout): vale come comprato, mai due volte
+                logger.warning("Esito incerto per l'acquisto di %s: %s", sym, exc)
+                res = {"status": "unknown", "reason": str(exc), "target": sym}
+            results.append(res)
+            if res.get("status") in ("success", "dry_run", "unknown"):
+                self.tracker.record_dump_buy(sym, amt_usd)
+                total_spent += amt_usd
+        result = {
+            "status": next((r["status"] for r in results if r["status"] in ("success", "dry_run")), results[0]["status"]),
+            "operation": "dca",
+            "total_spent_usd": round(total_spent, 2),
+            "purchases": results,
+            "reason": plan["reason"],
+        }
+        db_utils.log_operation(plan, result)
+        self.tracker.record_decision({**plan, "status": result["status"]})
+        return result
+
     # ------------------------------------------------------------ pianificazione ribilanciamento
     def plan_rebalance(self, status: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """
@@ -334,41 +414,36 @@ class DcaManager:
 
         return {"status": "rejected", "operation": op, "reason": f"Operazione '{op}' non supportata"}
 
+    def _buy(self, symbol: str, amt_usd: float, prices: Dict[str, float], reason: str) -> Dict[str, Any]:
+        """Compra `symbol` con USDC in paper, dry-run o live."""
+        if self.paper:
+            return self.paper.execute_swap("USDC", symbol, amt_usd, prices, reason=reason)
+        if config.DRY_RUN:
+            plan = f"swap ${amt_usd:.2f} USDC -> {symbol} su Uniswap V3"
+            return {"status": "dry_run", "plan": plan, "target": symbol, "amount_usd": amt_usd}
+        # Live swap
+        usdc_bal = self.client.balance_of_float(config.USDC)
+        if usdc_bal < amt_usd:
+            return {
+                "status": "error",
+                "reason": f"USDC insufficiente: saldo {usdc_bal:.4f} < richiesto {amt_usd:.2f} per {symbol}",
+            }
+        route = self.uniswap.best_route(config.USDC, config.KNOWN_ASSETS[symbol]["address"], int(amt_usd * 1e6))
+        if not route:
+            return {"status": "error", "reason": f"Nessuna rotta Uniswap USDC -> {symbol}"}
+        tx = self.uniswap.swap(route, config.DEFAULT_SLIPPAGE_BPS)
+        return {"status": "success", "tx": tx, "target": symbol, "amount_usd": amt_usd}
+
     def _execute_dca(self, action: Dict[str, Any], status: Dict[str, Any]) -> Dict[str, Any]:
-        purchases = action.get("purchases", [])
         prices = status.get("prices") or self.prices()
         results = []
         total_spent = 0.0
 
-        for item in purchases:
-            target_sym = item["asset"]
+        for item in action.get("purchases", []):
             amt_usd = float(item["amount_usd"])
-            if self.paper:
-                res = self.paper.execute_swap("USDC", target_sym, amt_usd, prices, reason=action.get("reason", ""))
-                results.append(res)
-                if res.get("status") == "success":
-                    total_spent += amt_usd
-            elif config.DRY_RUN:
-                plan = f"swap ${amt_usd:.2f} USDC -> {target_sym} su Uniswap V3"
-                results.append({"status": "dry_run", "plan": plan, "target": target_sym, "amount_usd": amt_usd})
-                total_spent += amt_usd
-            else:
-                # Live swap
-                usdc_bal = self.client.balance_of_float(config.USDC)
-                if usdc_bal < amt_usd:
-                    results.append({
-                        "status": "error",
-                        "reason": f"USDC insufficiente: saldo {usdc_bal:.4f} < richiesto {amt_usd:.2f} per {target_sym}",
-                    })
-                    continue
-                token_out_addr = config.KNOWN_ASSETS[target_sym]["address"]
-                amt_raw = int(amt_usd * 1e6)
-                route = self.uniswap.best_route(config.USDC, token_out_addr, amt_raw)
-                if not route:
-                    results.append({"status": "error", "reason": f"Nessuna rotta Uniswap USDC -> {target_sym}"})
-                    continue
-                tx = self.uniswap.swap(route, config.DEFAULT_SLIPPAGE_BPS)
-                results.append({"status": "success", "tx": tx, "target": target_sym, "amount_usd": amt_usd})
+            res = self._buy(item["asset"], amt_usd, prices, action.get("reason", ""))
+            results.append(res)
+            if res.get("status") in ("success", "dry_run"):
                 total_spent += amt_usd
 
         self.tracker.record_dca(total_spent)

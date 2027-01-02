@@ -404,6 +404,81 @@ class TestManualWeights(unittest.TestCase):
             reb.assert_not_called()
 
 
+class TestDumpBuys(unittest.TestCase):
+    HIGH = {"USDC": 1.0, "WETH": 2500.0, "CBBTC": 60000.0, "ETH": 2500.0, "LINK": 15.0, "UNI": 10.0, "AERO": 1.0}
+
+    def setUp(self):
+        self.temp_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.temp_dir, ignore_errors=True)
+        patches = [patch(f"config.{n}", os.path.join(self.temp_dir, n))
+                   for n in ("SQLITE_DB_PATH", "PORTFOLIO_PATH", "PAPER_STATE_PATH")]
+        patches.append(patch("config.PAPER_TRADING", True))
+        patches.append(patch("sentiment.get_fear_and_greed",
+                             return_value={"value": 80, "classification": "Extreme Greed", "dca_multiplier": 0.5}))
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        db_utils.log_snapshot({"prices": self.HIGH})
+        self.manager = DcaManager(MagicMock())
+
+    def _status(self, **prices):
+        self.manager._prices = {**self.HIGH, **prices}
+        return self.manager.get_status()
+
+    def test_buys_only_the_dumped_tokens_once_per_window(self):
+        self.assertIsNone(self.manager.buy_dumps(self._status(WETH=2275.0)))  # -9%
+        self.manager.tracker.record_dca(0)
+        before = self.manager.tracker.state["last_dca_time"]
+
+        res = self.manager.buy_dumps(self._status(WETH=2200.0, AERO=0.8))  # -12%, -20%
+        self.assertEqual(res["status"], "success")
+        # Greed does not shrink the buy; AERO's $5.88 share is raised to the $10 minimum
+        self.assertEqual([(p["to"], p["value_usd"]) for p in res["purchases"]], [("AERO", 10.0), ("WETH", 14.71)])
+        self.assertEqual(self.manager.tracker.state["last_dca_time"], before)
+        self.assertEqual(db_utils.get_recent_operations()[0]["operation"], "dca")
+
+        status = self._status(WETH=2200.0, AERO=0.8, LINK=12.5)
+        self.assertEqual([p["asset"] for p in self.manager.plan_dump(status)["purchases"]], ["LINK"])
+        self.manager.tracker.state["last_dump_buys"]["AERO"] -= 25 * 3600
+        self.assertEqual([p["asset"] for p in self.manager.plan_dump(status)["purchases"]], ["AERO", "LINK"])
+
+    def test_peak_outside_the_window_is_ignored(self):
+        with db_utils._connect() as conn:
+            conn.execute("UPDATE snapshots SET created_at = created_at - 25 * 3600")
+        self.assertIsNone(self.manager.plan_dump(self._status(WETH=1000.0)))
+
+    def test_deepest_drop_first_within_the_available_usdc(self):
+        self.manager.paper.balances["USDC"] = 15.0
+        plan = self.manager.plan_dump(self._status(WETH=2200.0, AERO=0.8))
+        self.assertEqual(plan["purchases"], [{"asset": "AERO", "amount_usd": 10.0}])
+        self.manager.paper.balances["USDC"] = 5.0
+        self.assertIsNone(self.manager.plan_dump(self._status(AERO=0.8)))
+
+    def test_disabled(self):
+        for name, value in (("DCA_DUMP_THRESHOLD_PCT", 0.0), ("DCA_ENABLED", False)):
+            with patch(f"config.{name}", value):
+                self.assertIsNone(self.manager.plan_dump(self._status(WETH=1000.0)))
+
+    def test_failed_swap_is_retried_but_an_unknown_outcome_is_not(self):
+        from base_client import BaseChainError
+        status = self._status(WETH=2000.0, AERO=0.7)
+        with patch.object(self.manager, "_buy", side_effect=[BaseChainError("gas"), TimeoutError("receipt")]):
+            res = self.manager.buy_dumps(status)
+        self.assertEqual([p["status"] for p in res["purchases"]], ["error", "unknown"])
+        self.assertEqual([p["asset"] for p in self.manager.plan_dump(status)["purchases"]], ["AERO"])
+
+    def test_cycle_buys_the_dump_even_if_the_ai_holds(self):
+        import main
+        self.manager._prices = {**self.HIGH, "WETH": 2000.0}
+        with patch("main.BaseClient"), patch("main.DcaManager", return_value=self.manager), \
+                patch("config.AI_TACTICAL_WEIGHTS_ENABLED", False), \
+                patch("main.decide_action", return_value={"operation": "hold", "reason": "AI"}):
+            out = main.run_cycle()
+        self.assertEqual(out["decision"]["operation"], "hold")
+        self.assertGreater(out["status"]["balances"]["WETH"], 0)
+        self.assertGreater(db_utils.fetch_latest_status()["balances"]["WETH"], 0)
+
+
 class TestBaseClientResilience(unittest.TestCase):
     def test_balance_of_resilience(self):
         from base_client import BaseClient

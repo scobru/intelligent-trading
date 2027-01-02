@@ -23,6 +23,10 @@ suite of agents for Base.
    - **Neutral ($46-55$)**: standard buy at **$1.00\times$**.
    - **Greed ($56-75$)**: reduces to **$0.75\times$**.
    - **Extreme Greed ($\ge 76$)**: reduces to **$0.50\times$** (caution near market tops).
+   - **Dump buys**: on top of the regular schedule, buys a token that fell at least
+     `DCA_DUMP_THRESHOLD_PCT` (default 10%, `0` = off) from its high of the last
+     `DCA_DUMP_WINDOW_HOURS` (default 24), once per token per window. Amount: the token's
+     share of a regular buy, at least `MIN_REBALANCE_USD`. Checked every cycle, no AI involved.
 
 2. **Multi-asset rebalancing with a drift threshold**:
    - Target weights configurable through an environment variable
